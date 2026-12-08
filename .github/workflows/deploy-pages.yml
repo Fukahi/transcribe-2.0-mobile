@@ -42,6 +42,15 @@ jobs:
           cp /tmp/crispasr-wasm/crispasr-wasm/THIRD_PARTY_NOTICES.txt pwa/wasm/THIRD_PARTY_NOTICES.txt
           echo "${LIBWHISPER_JS_SHA256}  pwa/wasm/libwhisper.js" | sha256sum -c -
           echo "${LIBWHISPER_WASM_SHA256}  pwa/wasm/libwhisper.wasm" | sha256sum -c -
+          # Workaround upstream CrispASR v0.8.57 Emscripten binding: asrTranscribe() reads
+          # Module.HEAPU8.buffer, which is not exported on Module in the prebuilt libwhisper.js.
+          python3 -c '
+          p = "pwa/wasm/libwhisper.js"
+          src = open(p).read()
+          needle = "HEAPU8=new Uint8Array(b);"
+          assert src.count(needle) == 1
+          open(p, "w").write(src.replace(needle, "HEAPU8=new Uint8Array(b);Module[\"HEAPU8\"]=HEAPU8;", 1))
+          '
           ls -lh pwa/wasm/
 
       - name: Configure GitHub Pages

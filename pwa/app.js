@@ -559,7 +559,7 @@ function toSrt(item) {
   };
   if (item.segments && item.segments.length > 0) {
     return item.segments
-      .map((seg, i) => `${i + 1}\n${fmt((seg.t0 || 0) * 10)} --> ${fmt(Math.max((seg.t1 || 0) * 10, (seg.t0 || 0) * 10 + 500))}\n${(seg.text || "").trim()}`)
+      .map((seg, i) => `${i + 1}\n${fmt(seg.t0 || 0)} --> ${fmt(Math.max(seg.t1 || 0, (seg.t0 || 0) + 500))}\n${(seg.text || "").trim()}`)
       .join("\n\n");
   }
   return item.transcript ? `1\n00:00:00,000 --> ${fmt(item.durationMs || 1000)}\n${item.transcript}\n` : "";
