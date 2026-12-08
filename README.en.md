@@ -67,6 +67,7 @@ no audio is sent to the cloud and no account is needed. The UI is in Japanese an
 - Inference runs on the CPU only (no GPU / NPU).
 - The model itself does not stream, so the text shown while recording is transcribed per detected utterance and may differ from the final result after you stop.
 - Japanese timestamps are per token, not per word. The model's authors have evaluated timestamp accuracy only for English, French and Dutch (see the [model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)).
+- **Recordings are not backed up, and there is no audio export yet.** To protect privacy, recordings are excluded from device backup and device-to-device transfer. They are lost for good if the device breaks, you switch devices or uninstall the app (or, for the browser version, if the site data is cleared or the browser evicts it, for example when storage runs low). Transcripts can be kept by copying or sharing them. For important recordings, also record with another recorder app.
 
 ## Engines and models
 
@@ -134,7 +135,7 @@ A comparison of Cohere Transcribe 2.0 Nano against ggml-quantized Whisper-family
 ### How to read this and caveats
 
 - **Main cause of the speed gap**: Whisper always pads its input to a 30-second window before encoding, so even a 6–7 s utterance costs 30 s worth of computation. For a single 6.5 s clip with Whisper small `Q5_1`, encoding took about 40 s as measured with `transcribe.cpp` and about 41 s with CrispASR v0.8.57 (a whisper.cpp-based runtime). Both are ggml-based, however, so slowness caused by ggml kernels or the measurement environment has not been separated out. Cohere's computation scales with the actual audio length.
-- Measurements were taken in a proot Ubuntu environment with little free RAM (a few hundred MB free, swap in use), so absolute values vary with device load and temperature (three runs of Cohere `Q4_K_M` under the same conditions took 31.5–44.0 s). The device state also differed from the one used for the "Measured performance" table above. **The ordering between models (an order-of-magnitude speed difference) is reproducible, but treat absolute values as approximate.**
+- Measurements were taken in a proot Ubuntu environment with little free RAM (a few hundred MB free, swap in use), so absolute values vary with device load and temperature (three runs of Cohere `Q4_K_M` under the same conditions took 31.5–44.0 s). The device state also differed from the one used for the "Measured performance" table above. Only Cohere `Q4_K_M` was measured several times under the same conditions; every other model was measured once. **Treat both the absolute values and the ratios between models as approximate.**
 - The test set is small (10 clips, 236 characters). For example, the gap between `Q8_0` and `Q4_K_M` is 4 vs. 6 character errors, which is not statistically significant. FLEURS may also be part of the training or evaluation data of some models.
 - Whisper large-v3-turbo and Kotoba-Whisper took about 3 minutes per clip in this measurement. Non-standard speed-ups such as `-ac` (audio context shortening) were not used, for fairness.
 - Results may differ with other runtimes (e.g. GPU/NPU-enabled ones) or other quantizations.
