@@ -44,7 +44,25 @@ async function openModel(modelKey, fileName, bytesBuffer, nThreads) {
 
   mod.FS_createDataFile("/models", fileName, bytes, true, true);
 
-  const threads = Math.max(1, Math.min(8, nThreads | 0));
+  let threads = Math.max(1, Math.min(8, nThreads | 0));
+  if (threads > 1 && typeof mod.prewarmPthreads === "function") {
+    post("status", { message: `WASM スレッド (${threads}) を準備中...` });
+    try {
+      const ready = await Promise.race([
+        mod.prewarmPthreads(threads),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("pthread prewarm timeout")), 6000))
+      ]);
+      if (!ready || ready < threads - 1) {
+        threads = Math.max(1, (ready || 0) + 1);
+      }
+    } catch (e) {
+      console.warn("[WASM] prewarmPthreads failed, falling back to 1 thread:", e);
+      threads = 1;
+    }
+  } else if (threads > 1) {
+    threads = 1;
+  }
+
   const t0 = performance.now();
   const ok = mod.asrOpen("/models/" + fileName, "cohere_v2", threads);
   const loadMs = Math.round(performance.now() - t0);

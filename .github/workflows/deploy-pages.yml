@@ -42,14 +42,19 @@ jobs:
           cp /tmp/crispasr-wasm/crispasr-wasm/THIRD_PARTY_NOTICES.txt pwa/wasm/THIRD_PARTY_NOTICES.txt
           echo "${LIBWHISPER_JS_SHA256}  pwa/wasm/libwhisper.js" | sha256sum -c -
           echo "${LIBWHISPER_WASM_SHA256}  pwa/wasm/libwhisper.wasm" | sha256sum -c -
-          # Workaround upstream CrispASR v0.8.57 Emscripten binding: asrTranscribe() reads
-          # Module.HEAPU8.buffer, which is not exported on Module in the prebuilt libwhisper.js.
+          # Workaround upstream CrispASR v0.8.57 WASM bundle:
+          # 1. Export Module.HEAPU8 for asrTranscribe()
+          # 2. Expose Module.prewarmPthreads(n) so PTHREAD_POOL_SIZE=0 never deadlocks on pthread_join
           python3 -c '
           p = "pwa/wasm/libwhisper.js"
           src = open(p).read()
-          needle = "HEAPU8=new Uint8Array(b);"
-          assert src.count(needle) == 1
-          open(p, "w").write(src.replace(needle, "HEAPU8=new Uint8Array(b);Module[\"HEAPU8\"]=HEAPU8;", 1))
+          n1 = "HEAPU8=new Uint8Array(b);"
+          n2 = ";return Module}})();"
+          assert src.count(n1) == 1 and src.count(n2) == 1
+          src = src.replace(n1, "HEAPU8=new Uint8Array(b);Module[\"HEAPU8\"]=HEAPU8;", 1)
+          patch = ";Module[\"prewarmPthreads\"]=async(n)=>{const jobs=[];while(PThread.unusedWorkers.length<n){const w=PThread.allocateUnusedWorker();jobs.push(PThread.loadWasmModuleToWorker(w))}await Promise.all(jobs);return PThread.unusedWorkers.length};return Module}})();"
+          src = src.replace(n2, patch, 1)
+          open(p, "w").write(src)
           '
           ls -lh pwa/wasm/
 
