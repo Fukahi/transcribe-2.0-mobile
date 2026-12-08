@@ -96,9 +96,18 @@ async function bootstrapServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
   try {
     const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
-    await navigator.serviceWorker.ready;
     if (!window.crossOriginIsolated) {
-      if (sessionStorage.getItem("coiReloaded") !== "1") {
+      $("modelCardTitle").textContent = "オフライン環境（WASM）を初期化中...";
+      $("downloadModelBtn").disabled = true;
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        // Wait briefly for clients.claim() or reload once so COOP/COEP headers apply
+        if (sessionStorage.getItem("coiReloaded") !== "1") {
+          sessionStorage.setItem("coiReloaded", "1");
+          location.reload();
+          return;
+        }
+      } else if (sessionStorage.getItem("coiReloaded") !== "1") {
         sessionStorage.setItem("coiReloaded", "1");
         location.reload();
         return;
@@ -747,6 +756,7 @@ function renderSettingsModels() {
       </div>
     `;
     el.addEventListener("click", () => {
+      $("settingsBackdrop").classList.add("hidden");
       if (appState.settings.modelKey !== meta.key) {
         appState.settings.modelKey = meta.key;
         saveSettings();
@@ -1268,11 +1278,16 @@ $("liveToggle").addEventListener("change", (e) => {
 });
 
 (async function boot() {
-  await bootstrapServiceWorker();
-  appState.recordings = await dbGetAll();
-  await refreshCachedModelSet();
+  // Show setup card immediately on first paint (never block UI behind SW install)
   syncSettingsUi();
+  renderModelCard();
+
+  appState.recordings = await dbGetAll().catch(() => []);
+  await refreshCachedModelSet();
   renderRecordingsList();
+
+  await bootstrapServiceWorker();
+  renderModelCard();
 
   // Auto-load model if already cached offline and isolated
   if (window.crossOriginIsolated && appState.cachedModels.has(appState.settings.modelKey)) {

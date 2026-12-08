@@ -2,7 +2,9 @@
 // Enables SharedArrayBuffer / WASM PThreads on GitHub Pages while allowing
 // Hugging Face CORS model downloads via COEP: credentialless.
 
-const CACHE_NAME = "offline-transcribe-pwa-v1";
+const CACHE_NAME = "offline-transcribe-pwa-v2";
+// Only precache the lightweight UI shell (~30 KB) so SW installs & enables COOP/COEP
+// in <200ms without blocking on the 14 MB WASM binary (which is cached on first fetch).
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -10,9 +12,7 @@ const APP_SHELL = [
   "./app.js",
   "./asr-worker.js",
   "./manifest.webmanifest",
-  "./icon.svg",
-  "./wasm/libwhisper.js",
-  "./wasm/libwhisper.wasm"
+  "./icon.svg"
 ];
 
 self.addEventListener("install", (event) => {
