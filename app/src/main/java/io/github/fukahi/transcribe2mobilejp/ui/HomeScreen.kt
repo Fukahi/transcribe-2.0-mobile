@@ -331,8 +331,18 @@ private fun SplashLoadingOverlay(downloadProgress: Float?) {
                 }
             }
 
+            Spacer(Modifier.height(24.dp))
+            Text(
+                text = if (downloadProgress != null) "モデルをダウンロード中..." else "モデルを読み込み中...",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontSize = 13.sp,
+                    letterSpacing = 0.4.sp
+                ),
+                color = TextSecondary.copy(alpha = 0.85f)
+            )
+
             if (downloadProgress != null) {
-                Spacer(Modifier.height(26.dp))
+                Spacer(Modifier.height(14.dp))
                 val clamped = downloadProgress.coerceIn(0f, 1f)
                 LinearProgressIndicator(
                     progress = { clamped },

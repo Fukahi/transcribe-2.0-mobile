@@ -1114,6 +1114,10 @@ function syncBootSplash(visible, pct = null) {
   const splash = $("bootSplash");
   if (!splash) return;
   splash.classList.toggle("is-hidden", !visible);
+  const lbl = $("splashLabel");
+  if (lbl) {
+    lbl.textContent = typeof pct === "number" ? "モデルをダウンロード中..." : "モデルを読み込み中...";
+  }
   const prog = $("splashProgress");
   if (!prog) return;
   if (!visible || pct === null) {
