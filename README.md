@@ -25,7 +25,7 @@ Cohere のオープンウェイト音声認識モデル **[Cohere Transcribe 2.0
 録音も文字起こしも端末内で行い、音声をクラウドに送りません。ログインも不要です。
 
 - **ブラウザ版（PWA、インストール不要）**: https://fukahi.github.io/transcribe-2.0-mobile-jp/
-- **Android 版（APK）**: [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases) で署名済み APK を配布します（`v0.1.0` を準備中）。Releases に APK が出るまでは、GitHub Actions の **Build Android APK** がアップロードするデバッグ版 APK（Artifacts）を使うか、[自分でビルド](#ビルド方法)してください
+- **Android 版（APK）**: [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases) から署名済み APK をダウンロードできます（[自分でビルド](#ビルド方法)することもできます）
 
 > [!NOTE]
 > これは個人による**非公式**プロジェクトです。Cohere、transcribe.cpp、CrispASR の各プロジェクトとは関係ありません。
