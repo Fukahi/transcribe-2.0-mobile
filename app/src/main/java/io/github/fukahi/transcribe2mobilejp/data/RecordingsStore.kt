@@ -71,8 +71,9 @@ class RecordingsStore(context: Context) {
 
     fun loadRecordings(): List<RecordingItem> = synchronized(ioLock) {
         if (!recordingsFile.baseFile.exists()) return emptyList()
-        return runCatching {
-            val raw = String(recordingsFile.readFully(), Charsets.UTF_8)
+        val raw = runCatching { String(recordingsFile.readFully(), Charsets.UTF_8) }.getOrNull()
+            ?: return emptyList()
+        return try {
             json.decodeFromString<List<RecordingItem>>(raw)
                 .mapNotNull { item ->
                     val safeFile = runCatching { resolveSafeWavFile(item.id) }.getOrNull()
@@ -80,7 +81,19 @@ class RecordingsStore(context: Context) {
                     item.copy(wavPath = safeFile.absolutePath)
                 }
                 .sortedByDescending { it.createdAtMs }
-        }.getOrDefault(emptyList())
+        } catch (_: Exception) {
+            if (raw.isNotBlank()) backupCorruptRecordings()
+            emptyList()
+        }
+    }
+
+    // Preserve an unreadable history file so it is never silently overwritten.
+    private fun backupCorruptRecordings() {
+        val src = recordingsFile.baseFile
+        val dst = File(src.parentFile, "recordings.json.corrupt-${System.currentTimeMillis()}")
+        if (!runCatching { src.renameTo(dst) }.getOrDefault(false)) {
+            runCatching { src.copyTo(dst, overwrite = true) }
+        }
     }
 
     fun saveRecordings(items: List<RecordingItem>): Boolean = synchronized(ioLock) {

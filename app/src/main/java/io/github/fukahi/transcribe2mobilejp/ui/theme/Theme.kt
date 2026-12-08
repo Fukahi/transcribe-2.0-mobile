@@ -9,7 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// "Acoustic Studio" design system: Obsidian-Slate x Electric Emerald-Mint x Warm Amber-Flame
+// Dark palette: slate surfaces, emerald primary, amber accent
 val BgCanvas = Color(0xFF0B0D12)
 val BgSurface = Color(0xFF121620)
 val BgSurface2 = Color(0xFF1A2030)

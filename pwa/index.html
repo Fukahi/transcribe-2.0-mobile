@@ -2,13 +2,16 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0B0D12" />
+  <meta name="description" content="Cohere Transcribe 2.0 Nano をブラウザ内だけで完全オフライン実行する日本語音声文字起こしレコーダー（サーバー不要・PWA）" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>オフライン文字起こし</title>
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="icon" type="image/webp" href="./icon.webp" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -50,15 +53,15 @@
 
       <div class="search-field">
         <svg class="ic" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-        <input id="searchInput" type="search" placeholder="タイトル・本文から検索" autocomplete="off" />
+        <input id="searchInput" aria-label="録音を検索" type="search" placeholder="タイトル・本文から検索" autocomplete="off" />
         <button id="searchClear" class="search-clear hidden" aria-label="検索をクリア">
           <svg class="ic" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
         </button>
       </div>
 
       <main class="home-scroll">
-        <div id="isolationWarn" class="banner warn hidden">
-          ブラウザのマルチスレッド WASM（COOP/COEP）が未有効です。自動で再読み込みされない場合はページを更新するか、最新の Chrome / Edge / Firefox で開いてください。
+        <div id="isolationWarn" class="banner warn hidden" role="alert">
+          ブラウザの高速処理モードを有効にできませんでした。ページを再読み込みするか、最新の Chrome / Edge / Firefox で開いてください。
         </div>
 
         <div id="modelCard" class="setup-card">
@@ -110,11 +113,11 @@
         <div id="recTimer" class="rec-timer">00:00.0</div>
         <div id="recEngineChip" class="engine-chip">4T · 先読み</div>
       </header>
-      <div id="recTitle" class="rec-title">12月8日 (17:00)</div>
+      <div id="recTitle" class="rec-title">&nbsp;</div>
 
       <div class="studio-card">
         <div class="studio-wave">
-          <canvas id="waveCanvas" class="wave-canvas"></canvas>
+          <canvas id="waveCanvas" class="wave-canvas" aria-hidden="true"></canvas>
           <div class="wave-overlay">
             <span id="liveVadStatus" class="vad-pill">待機中</span>
             <span id="liveDb" class="db-pill">-∞ dB</span>
@@ -158,7 +161,7 @@
         <button id="detailBackBtn" class="icon-btn" aria-label="戻る">
           <svg class="ic" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
         </button>
-        <div id="detailTitle" class="detail-title">12月8日 (17:00)</div>
+        <div id="detailTitle" class="detail-title">&nbsp;</div>
         <button id="detailRenameBtn" class="icon-btn" aria-label="名前変更">
           <svg class="ic" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
         </button>
@@ -193,7 +196,7 @@
 
       <div class="player-dock">
         <div class="scrub">
-          <canvas id="detailWave" class="scrub-canvas"></canvas>
+          <canvas id="detailWave" class="scrub-canvas" aria-hidden="true"></canvas>
           <input id="detailSeek" type="range" min="0" max="1000" value="0" class="scrub-range" aria-label="再生位置" />
         </div>
         <div class="player-controls">
@@ -243,18 +246,18 @@
         </div>
 
         <details class="diag-details">
-          <summary>診断ログ（v11）</summary>
+          <summary>診断ログ</summary>
           <pre id="diagLog"></pre>
           <button id="copyDiagBtn" class="mini-chip">診断ログをコピー</button>
         </details>
 
         <div id="diagFooter" class="sheet-footer">
-          オフライン文字起こし PWA · Apache 2.0 OSS · Cohere Transcribe 2.0 Nano &amp; CrispASR WASM
+          オフライン文字起こし · Apache 2.0
         </div>
       </div>
     </div>
 
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </div>
 
   <script src="./app.js"></script>

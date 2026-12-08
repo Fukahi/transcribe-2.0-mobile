@@ -21,7 +21,8 @@ class AudioCaptureController {
     fun start(
         onAmplitude: (Float) -> Unit,
         onChunk: (FloatArray) -> Unit,
-        onLimitReached: () -> Unit = {}
+        onLimitReached: () -> Unit = {},
+        onCaptureError: ((String) -> Unit)? = null
     ): Boolean {
         if (isRecording.get()) return false
         val minBuf = AudioRecord.getMinBufferSize(
@@ -30,15 +31,19 @@ class AudioCaptureController {
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(WavUtil.SAMPLE_RATE / 2)
 
-        val record = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            WavUtil.SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            minBuf * 2
-        )
+        val record = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                WavUtil.SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                minBuf * 2
+            )
+        } catch (_: Throwable) {
+            return false
+        }
         if (record.state != AudioRecord.STATE_INITIALIZED) {
-            record.release()
+            runCatching { record.release() }
             return false
         }
 
@@ -47,10 +52,21 @@ class AudioCaptureController {
             pcmSize = 0
         }
 
+        val started = try {
+            record.startRecording()
+            record.recordingState == AudioRecord.RECORDSTATE_RECORDING
+        } catch (_: Throwable) {
+            false
+        }
+        if (!started) {
+            runCatching { record.stop() }
+            runCatching { record.release() }
+            return false
+        }
+
         audioRecord = record
         isPaused.set(false)
         isRecording.set(true)
-        record.startRecording()
 
         captureThread = Thread({
             // Read ~40ms frames (640 samples) for crisp scrolling waveform
@@ -60,7 +76,20 @@ class AudioCaptureController {
 
             while (isRecording.get()) {
                 val read = record.read(frame, 0, frame.size)
-                if (read <= 0) continue
+                if (read < 0) {
+                    if (isRecording.getAndSet(false)) {
+                        onCaptureError?.invoke("AudioRecord.read error $read")
+                    }
+                    break
+                }
+                if (read == 0) {
+                    try {
+                        Thread.sleep(10)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
+                    continue
+                }
                 if (isPaused.get()) {
                     onAmplitude(0f)
                     continue

@@ -1,6 +1,5 @@
-// Service Worker v11: Offline App Shell Cache + COOP/COEP header injection
-// Network-first for lightweight HTML/JS/CSS (always picks up updates in 1 reload when online,
-// falls back to Cache Storage when offline); Cache-first for the 14 MB immutable WASM binary.
+// Offline app-shell cache + COOP/COEP header injection.
+// Network-first for HTML/JS/CSS (cache fallback offline); cache-first for the WASM binary.
 
 const CACHE_NAME = "offline-transcribe-pwa-v11";
 const APP_SHELL = [
@@ -10,7 +9,10 @@ const APP_SHELL = [
   "./app.js",
   "./asr-worker.js",
   "./manifest.webmanifest",
-  "./icon.svg"
+  "./icon.webp",
+  "./icon-192.png",
+  "./icon-512.png",
+  "./apple-touch-icon.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -22,7 +24,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      // Only prune stale app-shell caches; NEVER touch "offline-transcribe-models-v1" (downloaded models)
+      // Prune stale app-shell caches only; keep "offline-transcribe-models-v1" (downloaded models)
       .then((keys) =>
         Promise.all(
           keys
@@ -54,7 +56,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Only intercept same-origin requests; let Hugging Face model downloads go direct
+  // Same-origin only; model downloads go direct
   if (url.origin !== self.location.origin) return;
   if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
 
@@ -74,7 +76,6 @@ self.addEventListener("fetch", (event) => {
         return withIsolationHeaders(netResp);
       }
 
-      // Network-first for HTML/JS/CSS so updates apply immediately when online
       try {
         const netResp = await fetch(req, { cache: "no-cache" });
         if (netResp && netResp.ok) {

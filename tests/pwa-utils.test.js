@@ -1,5 +1,5 @@
 "use strict";
-// Run: node --test pwa/tests/pwa-utils.test.js
+// Run: node --test tests/pwa-utils.test.js
 // Loads the DOM-free "pure-utils" block straight out of pwa/app.js (no copy, no bundler).
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const src = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+const src = fs.readFileSync(path.join(__dirname, "..", "pwa", "app.js"), "utf8");
 const a = src.indexOf("// <pure-utils>");
 const b = src.indexOf("// </pure-utils>");
 assert.ok(a >= 0 && b > a, "pure-utils markers present in app.js");
@@ -262,7 +262,7 @@ test("migrateSettings: after migration, user choices persist and threads are cla
 test("app.js wiring: versions, flag key and defaults", () => {
   assert.match(src, /const APP_BUILD = "v11";/);
   assert.match(src, /const SETTINGS_FLAG = "ot_settings_v11";/);
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "asr-worker.js"), "utf8"), /const WORKER_BUILD = "v11";/);
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v11"/);
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8"), /offline-transcribe-pwa-/); // prune filter keeps models-v1
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "asr-worker.js"), "utf8"), /const WORKER_BUILD = "v11";/);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v11"/);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /offline-transcribe-pwa-/); // prune filter keeps models-v1
 });

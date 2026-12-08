@@ -23,6 +23,7 @@ import io.github.fukahi.transcribe2mobilejp.model.DownloadProgress
 import io.github.fukahi.transcribe2mobilejp.model.ModelManager
 import io.github.fukahi.transcribe2mobilejp.nativebridge.NativeTranscribeResponse
 import io.github.fukahi.transcribe2mobilejp.nativebridge.TranscribeBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -113,8 +114,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val inferenceDispatcher = newSingleThreadContext("AsrInference")
     private val streamInferenceBusy = AtomicBoolean(false)
-    // Monotonic session generation to prevent stale/discarded async results from leaking into new recordings
+    // Session generation: drops stale async results from discarded recordings
     private val recordingGeneration = AtomicLong(0L)
+    private var isStartingRecording = false
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -275,6 +277,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startRecording() {
+        if (isStartingRecording) return
+        if (_uiState.value.retranscribingId != null) {
+            _uiState.update { it.copy(statusMessage = "再文字起こし中は録音を開始できません") }
+            return
+        }
+        isStartingRecording = true
+        try {
+            startRecordingInternal()
+        } finally {
+            isStartingRecording = false
+        }
+    }
+
+    private fun startRecordingInternal() {
+        if (_uiState.value.screen is AppScreen.Recording || _uiState.value.activeRecording.isFinalizing) return
         if (_uiState.value.importing != null) {
             _uiState.update { it.copy(statusMessage = "音声インポート中は録音を開始できません") }
             return
@@ -320,6 +337,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch {
                     if (recordingGeneration.get() == gen) {
                         _uiState.update { it.copy(statusMessage = "最大録音時間（60分）に達したため保存します") }
+                        stopAndSaveRecording()
+                    }
+                }
+            },
+            onCaptureError = {
+                viewModelScope.launch {
+                    if (recordingGeneration.get() == gen) {
+                        _uiState.update { it.copy(statusMessage = "マイク入力が中断されました") }
                         stopAndSaveRecording()
                     }
                 }
@@ -369,7 +394,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun discardRecording() {
-        // Invalidate generation and abort any in-flight streaming inference immediately
+        // Invalidate the session and abort in-flight streaming inference
         recordingGeneration.incrementAndGet()
         TranscribeBridge.nativeCancelTranscribe()
         timerJob?.cancel()
@@ -387,7 +412,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAndSaveRecording() {
         if (_uiState.value.activeRecording.isFinalizing) return
-        // Advance generation and cancel any in-flight partial inference so final pass starts immediately
+        // Invalidate the session and cancel in-flight partial inference
         recordingGeneration.incrementAndGet()
         TranscribeBridge.nativeCancelTranscribe()
         timerJob?.cancel()
@@ -425,8 +450,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val durationMs = (count.toLong() * 1000L) / WavUtil.SAMPLE_RATE
             val createdAt = active.startedAtMs.takeIf { it > 0 } ?: System.currentTimeMillis()
 
-            // Step 1: the raw audio hits the disk first. Only a failure of THIS step may remove the file
-            // (it would be a truncated, unusable WAV). Nothing after this point may ever delete it.
+            // Write the WAV first; only a failure here may delete it. Later failures must keep it.
             val wavResult = withContext(Dispatchers.IO) {
                 runCatching { WavUtil.writePcm16Wav(wavFile, pcmShorts, count) }
             }
@@ -442,8 +466,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
-            // Step 2: register the recording immediately (with the live-streaming text as provisional transcript)
-            // so a transcription error/crash can never leave an orphaned or lost recording.
+            // Register immediately (live text as provisional transcript) so a later failure never loses it.
             val provisional = RecordingItem(
                 id = id,
                 title = active.title.ifBlank { TimeFormatters.defaultTitle(createdAt) },
@@ -456,14 +479,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 modelQuant = settings.selectedQuant.id
             )
             val withProvisional = listOf(provisional) + _uiState.value.recordings
-            // The in-memory list is the source of truth: even if this write fails, the entry stays visible and
-            // is persisted by the next successful saveRecordings().
+            // The in-memory list is the source of truth; the next successful save persists it.
             val provisionalPersisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
             _uiState.update { it.copy(recordings = withProvisional) }
 
-            // Step 3: final transcription. Any failure here keeps the WAV and the provisional entry.
+            // Final transcription; any failure keeps the WAV and provisional entry.
             val asr = withContext(inferenceDispatcher) {
-                runAsrBlocking(FloatArray(count) { i -> pcmShorts[i] / 32768.0f }, settings)
+                try {
+                    runAsrBlocking(FloatArray(count) { i -> pcmShorts[i] / 32768.0f }, settings)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    AsrOutcome(false, "", emptyList(), emptyList(), "", 0L, e.message ?: "transcribe error")
+                }
             }
 
             val finalItem = if (asr.ok || asr.spans.isNotEmpty()) {
@@ -589,7 +617,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val title = withContext(Dispatchers.IO) { AudioFileDecoder.displayTitle(appContext, uri, now) }
             setImportStage(ImportStage.DECODING, title)
 
-            // 1) Decode (offline, platform codecs only) + write UUID-confined WAV BEFORE any transcription.
+            // Decode with platform codecs and write the WAV before transcribing.
             val file = store.newWavFile(id)
             wavFile = file
             val count = withContext(Dispatchers.IO) {
@@ -616,7 +644,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             val withProvisional = listOf(provisional) + _uiState.value.recordings
             val persisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
-            // Keep it in memory even if the index write failed; the next successful save persists it.
+            // Kept in memory even if the index write failed.
             itemRegistered = true
             _uiState.update { it.copy(recordings = withProvisional) }
             if (!persisted) {
@@ -767,25 +795,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val updatedItem = withContext(inferenceDispatcher) {
                 val safeFile = runCatching { store.resolveSafeWavFile(item.id) }.getOrNull()
                     ?: return@withContext null
-                val pcm = WavUtil.readWavAsFloatArray(safeFile)
-                if (pcm.isEmpty()) return@withContext null
-                val t0 = System.nanoTime()
-                val res = TranscribeBridge.transcribe(
-                    pcm = pcm,
-                    lang = settings.language,
-                    cleanStyle = settings.cleanStyle,
-                    withWords = true
-                )
-                val inferMs = (System.nanoTime() - t0) / 1_000_000L
-                if (!res.ok) return@withContext null
-                item.copy(
-                    transcript = res.text.trim(),
-                    words = res.words.map { WordStamp(it.t, it.s, it.e) },
-                    language = res.language.ifBlank { settings.language },
-                    cleanStyle = settings.cleanStyle,
-                    modelQuant = settings.selectedQuant.id,
-                    inferenceMs = inferMs
-                )
+                try {
+                    val pcm = WavUtil.readWavAsFloatArray(safeFile)
+                    if (pcm.isEmpty()) return@withContext null
+                    val t0 = System.nanoTime()
+                    val res = TranscribeBridge.transcribe(
+                        pcm = pcm,
+                        lang = settings.language,
+                        cleanStyle = settings.cleanStyle,
+                        withWords = true
+                    )
+                    val inferMs = (System.nanoTime() - t0) / 1_000_000L
+                    if (!res.ok) return@withContext null
+                    item.copy(
+                        transcript = res.text.trim(),
+                        words = res.words.map { WordStamp(it.t, it.s, it.e) },
+                        language = res.language.ifBlank { settings.language },
+                        cleanStyle = settings.cleanStyle,
+                        modelQuant = settings.selectedQuant.id,
+                        inferenceMs = inferMs
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    null
+                }
             }
             if (updatedItem != null) {
                 val updatedList = _uiState.value.recordings.map {

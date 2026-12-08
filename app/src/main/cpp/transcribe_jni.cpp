@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -85,6 +86,12 @@ jstring utf8_to_jstring(JNIEnv* env, const std::string& utf8) {
     }
 
     return env->NewString(u16.empty() ? nullptr : u16.data(), static_cast<jsize>(u16.size()));
+}
+
+// NaN/Inf are not valid JSON numbers; clamp them to 0 before serialising.
+template <typename T>
+T finite_or_zero(T v) {
+    return std::isfinite(v) ? v : static_cast<T>(0);
 }
 
 std::string json_escape(const char* s) {
@@ -283,9 +290,9 @@ Java_io_github_fukahi_transcribe2mobilejp_nativebridge_TranscribeBridge_nativeTr
         oss << "{\"ok\":true"
             << ",\"text\":\"" << json_escape(text ? text : "") << "\""
             << ",\"language\":\"" << json_escape(detected_lang ? detected_lang : lang_str.c_str()) << "\""
-            << ",\"melMs\":" << timings.mel_ms
-            << ",\"encodeMs\":" << timings.encode_ms
-            << ",\"decodeMs\":" << timings.decode_ms
+            << ",\"melMs\":" << finite_or_zero(timings.mel_ms)
+            << ",\"encodeMs\":" << finite_or_zero(timings.encode_ms)
+            << ",\"decodeMs\":" << finite_or_zero(timings.decode_ms)
             << ",\"words\":[";
 
         if (withWords) {
@@ -298,8 +305,8 @@ Java_io_github_fukahi_transcribe2mobilejp_nativebridge_TranscribeBridge_nativeTr
                     if (!first) oss << ",";
                     first = false;
                     oss << "{\"t\":\"" << json_escape(w.text) << "\""
-                        << ",\"s\":" << w.t0_ms
-                        << ",\"e\":" << w.t1_ms << "}";
+                        << ",\"s\":" << finite_or_zero(w.t0_ms)
+                        << ",\"e\":" << finite_or_zero(w.t1_ms) << "}";
                 }
             }
         }

@@ -1,26 +1,14 @@
-// Dedicated Web Worker running CrispASR v0.8.57 WebAssembly (cohere_v2), build v11.
-// Runs completely off the main thread so waveform/UI stays 60fps smooth.
-//
-// Uses the browser-safe "proxy-to-pthread-lowheap" build: inference runs on a proxied pthread
-// (4-thread pool, 128 MiB initial heap) and this worker's "servicer" thread NEVER blocks, via
-// asrOpenWithOptionsAsync / asrTranscribeAsync. Two rules (same as upstream examples/wasm-tts):
-//   1. Pool workers (self.name === "em-pthread") do ONLY importScripts(loader).
-//   2. Instantiate the module at TOP LEVEL, never from inside onmessage.
-// If the single-thread fallback build is deployed instead, the same worker uses the sync API.
-
-// v11 perf-flag audit (CrispASR v0.8.57 wasm-v0.8.57-browser, Q4_K, Japanese JSUT clips, Node harness):
-//   CRISPASR_COHERE_V2_STEP_CACHE / KSTEP=4 / CROSS_F16 / GRAPH_CACHE / FLASH / ENC_FLASH all produce
-//   byte-identical Japanese text, but none gave a reproducible speedup (median CPU/wall deltas were
-//   inside run-to-run noise), and CRISPASR_COHERE_V2_TIMESTAMPS does not exist in this binary.
-//   => no extra flags are enabled; the v11 speedups come from VAD trimming + utterance pre-transcription.
+// Web Worker running CrispASR (cohere_v2) WebAssembly off the main thread.
+// Uses the proxy-to-pthread low-heap build (4-thread pool, 128 MiB initial heap) through the
+// async entry points, so this worker never blocks. Rules: pool workers (self.name === "em-pthread")
+// only importScripts the loader, and the module is instantiated at top level.
 
 "use strict";
 
 const WASM_BASE = new URL("./wasm/", self.location.href).href;
 
 if (self.name === "em-pthread") {
-  // Safety net: if a browser ever spawns this script URL as an Emscripten pthread, delegate
-  // directly to libwhisper.js, which detects globalThis.name === "em-pthread".
+  // If a browser spawns this script as an Emscripten pthread, delegate to the loader.
   importScripts(WASM_BASE + "libwhisper.js");
 } else {
   main();
@@ -37,8 +25,7 @@ function main() {
   let nestedWorkersSpawned = 0;
   let stage = "boot";
 
-  // Diagnostics: count nested Workers (Emscripten pthread pool) created from this worker.
-  // Must be installed BEFORE the module is instantiated. Expected steady state: <= 4.
+  // Diagnostics: count nested pthread Workers (installed before the module is instantiated).
   if (typeof self.Worker === "function") {
     try {
       const NativeWorker = self.Worker;
@@ -78,21 +65,14 @@ function main() {
     return e && e.message ? e.message : String(e);
   }
 
-  // INSTANTIATE AT TOP LEVEL (not inside onmessage): the pthread bootstrap can deadlock when the
-  // factory is first called from an active message event.
+  // Instantiate at top level: the pthread bootstrap can deadlock inside an active message event.
   const wasmReady = (async () => {
     importScripts(WASM_BASE + "libwhisper.js"); // defines global `whisper_factory`
     const mod = await whisper_factory({
       locateFile: (file) => WASM_BASE + file,
-      // Belt and braces with the libwhisper.js patch: force serial mel extraction
       ENV: { CRISPASR_MEL_SERIAL: "1" },
       print: (txt) => pushLog(txt),
-      printErr: (txt) => {
-        pushLog(txt);
-        if (/error|fail|abort/i.test(String(txt))) {
-          console.warn("[WASM]", txt);
-        }
-      }
+      printErr: (txt) => pushLog(txt)
     });
     wasmModule = mod;
     stage = "module_ready";
@@ -105,8 +85,7 @@ function main() {
     pushLog("init failed: " + errText(e));
   });
 
-  // browserComputeReady() is a synchronous boolean (true once the proxied compute thread has
-  // started and is NOT the calling thread). Poll it; it only exists in the pthread build.
+  // browserComputeReady() (pthread build only) turns true once the proxied compute thread runs.
   async function waitComputeReady(mod, timeoutMs = 15000) {
     if (typeof mod.browserComputeReady !== "function") return false;
     const t0 = performance.now();

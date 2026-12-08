@@ -26,7 +26,7 @@ const MODELS = {
   }
 };
 
-// <pure-utils> (DOM-free; unit-tested in Node via pwa/tests/pwa-utils.test.js)
+// <pure-utils> (DOM-free; unit-tested in Node via tests/pwa-utils.test.js)
 const VAD_FRAME_MS = 20;
 const TRIM_PAD_MS = 160;
 const TRIM_MIN_KEEP_S = 0.3;
@@ -239,7 +239,7 @@ function resampleBars(profile, n) {
 }
 
 const SETTINGS_FLAG = "ot_settings_v11";
-// Pure settings migration: v1-v10 -> v11 forces threads=4 and enables 高速先読み (liveStreaming).
+// Pure settings migration: older versions are upgraded to 4 threads with 高速先読み enabled.
 function migrateSettings(saved, migratedFlag) {
   const def = { modelKey: "Q4_K", language: "ja", liveStreaming: true, threads: 4 };
   const s = saved && typeof saved === "object" ? saved : {};
@@ -291,6 +291,9 @@ const appState = {
   },
   // Recording
   recActive: false,
+  recStarting: false,
+  importing: false,
+  retranscribing: false,
   recPaused: false,
   recSession: 0,
   recStartMs: 0,
@@ -357,7 +360,7 @@ async function bootstrapServiceWorker() {
   try {
     const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
     if (!window.crossOriginIsolated) {
-      $("modelCardTitle").textContent = "オフライン環境（WASM）を初期化中...";
+      $("modelCardTitle").textContent = "オフライン環境を準備中...";
       $("downloadModelBtn").disabled = true;
       await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) {
@@ -433,6 +436,13 @@ async function hasCachedModel(meta) {
   return false;
 }
 
+// Ask the browser not to evict the offline model / recordings under storage pressure.
+function requestPersistentStorage() {
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+  } catch {}
+}
+
 async function saveCachedModel(meta, buffer) {
   if (await hasOpfs()) {
     try {
@@ -441,6 +451,7 @@ async function saveCachedModel(meta, buffer) {
       const w = await fh.createWritable();
       await w.write(buffer);
       await w.close();
+      requestPersistentStorage();
       return;
     } catch (e) {
       console.warn("OPFS write fallback to Cache API:", e);
@@ -452,6 +463,7 @@ async function saveCachedModel(meta, buffer) {
       meta.url,
       new Response(buffer, { headers: { "Content-Type": "application/octet-stream" } })
     );
+    requestPersistentStorage();
   }
 }
 
@@ -522,6 +534,7 @@ async function dbPut(item) {
     tx.objectStore("recordings").put(item);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("保存が中断されました"));
   });
 }
 
@@ -532,12 +545,16 @@ async function dbDelete(id) {
     tx.objectStore("recordings").delete(id);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error("保存が中断されました"));
   });
 }
 
 // =========================================================================
 // Web Worker Bridge (CrispASR WASM)
 // =========================================================================
+// Friendly text shown in the UI; the raw error goes to the 診断ログ only.
+const ENGINE_ERROR_TEXT = "文字起こしエンジンでエラーが発生しました。ページを再読み込みしてもう一度お試しください（詳細は設定の診断ログ）";
+
 function fmtErr(e) {
   return e && e.message ? e.message : String(e);
 }
@@ -617,8 +634,8 @@ function ensureWorker() {
   const handleWorkerFailure = (errMsg) => {
     if (appState.worker !== w) return; // stale worker (already replaced / terminated)
     resetWorkerState(errMsg);
-    renderModelCard(errMsg);
-    showToast("エラー: " + errMsg);
+    renderModelCard(ENGINE_ERROR_TEXT);
+    showToast(ENGINE_ERROR_TEXT);
   };
   w.onmessage = (ev) => {
     if (appState.worker !== w) return;
@@ -694,16 +711,16 @@ function ensureWorker() {
         p.reject(new Error(msg.message));
       } else {
         appState.modelBusy = false;
-        renderModelCard(msg.message);
-        showToast("エラー: " + msg.message);
+        renderModelCard(ENGINE_ERROR_TEXT);
+        showToast(ENGINE_ERROR_TEXT);
       }
     }
   };
   w.onerror = (e) => {
-    handleWorkerFailure("WASM Worker エラー: " + ((e && e.message) || "読み込み失敗"));
+    handleWorkerFailure("Worker error: " + ((e && e.message) || "load failed"));
   };
   w.onmessageerror = () => {
-    handleWorkerFailure("WASM Worker エラー: メッセージのデシリアライズに失敗しました");
+    handleWorkerFailure("Worker error: messageerror");
   };
   appState.worker = w;
   return w;
@@ -715,7 +732,7 @@ function workerTranscribe(pcmFloat32, lang, timeoutMs = 90000) {
     const reqId = ++appState.workerReqId;
     const timer = setTimeout(() => {
       if (!appState.pendingRequests.has(reqId)) return;
-      const msg = `文字起こしが ${Math.round(timeoutMs / 1000)} 秒以内に完了しませんでした（WASM ワーカーを再起動しました）`;
+      const msg = `文字起こしが ${Math.round(timeoutMs / 1000)} 秒以内に完了しませんでした（エンジンを再起動しました）`;
       resetWorkerState(msg);
       updateDiag({ stage: "timeout" });
       renderModelCard();
@@ -767,7 +784,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
   if (appState.downloading || appState.modelBusy) return;
   if (!window.crossOriginIsolated) {
     $("isolationWarn").classList.remove("hidden");
-    showToast("マルチスレッド WASM が未有効です。再読み込みをお試しください");
+    showToast("高速処理モードを有効にできませんでした。再読み込みをお試しください");
     return;
   }
 
@@ -848,7 +865,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
     appState.modelBusy = true;
     renderEnginePill();
     $("modelProgressWrap").classList.add("hidden");
-    $("modelCardTitle").textContent = "WASM エンジンを起動中...";
+    $("modelCardTitle").textContent = "エンジンを起動中...";
     $("modelSpinnerLabel").textContent = "モデルを展開しています（数秒かかります）";
 
     const w = ensureWorker();
@@ -1021,7 +1038,7 @@ function setupCanvas(canvas, fallbackW, fallbackH) {
 function recordingProfile(item) {
   return Array.isArray(item.ampProfile) && item.ampProfile.length >= 8
     ? item.ampProfile
-    : profileFromSpans(item.vadSpans); // graceful fallback for recordings made before v11
+    : profileFromSpans(item.vadSpans); // fallback for older recordings
 }
 
 // Thin vertical bars: slate = quiet, emerald = speech peaks, bright emerald (+ amber head) = played.
@@ -1137,7 +1154,7 @@ function renderModelCard(errMsg = null) {
       ? "オフラインモデルを読み込む"
       : "オフライン音声モデルを準備";
     $("modelCardDesc").textContent = isCached
-      ? `保存済みの ${meta.label} (${meta.sizeLabel}) をブラウザ内 WASM へ読み込みます。`
+      ? `保存済みの ${meta.label} (${meta.sizeLabel}) をブラウザ内へ読み込みます。`
       : `Cohere Transcribe 2.0 Nano (${meta.sizeLabel}) をブラウザ内に 1 回だけ保存すると、以降ずっとオフラインで文字起こしできます。`;
     $("downloadModelBtn").textContent = isCached
       ? `モデルを読み込む (${meta.key})`
@@ -1396,6 +1413,7 @@ function runPreTranscribe(start, end, chunk) {
 }
 
 async function startRecording() {
+  if (appState.recStarting || appState.recActive) return;
   if (!appState.modelReady) {
     showToast("先にモデルを読み込んでください");
     return;
@@ -1407,12 +1425,16 @@ async function startRecording() {
 
   stopPlayback();
 
+  appState.recStarting = true;
+  let stream = null;
+  let ctx = null;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     });
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
+    ctx = new AudioCtx();
+    if (ctx.state === "suspended") await ctx.resume();
     const src = ctx.createMediaStreamSource(stream);
     const proc = ctx.createScriptProcessor(4096, 1, 1);
 
@@ -1484,7 +1506,16 @@ async function startRecording() {
       $("recTimer").textContent = formatRecTimer(durMs);
     }, 80);
   } catch (e) {
+    try { stream?.getTracks().forEach((t) => t.stop()); } catch {}
+    try { await ctx?.close(); } catch {}
+    if (appState.audioCtx === ctx) {
+      appState.mediaStream = null;
+      appState.audioCtx = null;
+      appState.recActive = false;
+    }
     showToast("マイク許可を確認してください: " + e.message);
+  } finally {
+    appState.recStarting = false;
   }
 }
 
@@ -1500,6 +1531,7 @@ async function cleanupAudioCapture() {
 }
 
 async function discardRecording() {
+  if (appState.recTotalSamples >= TARGET_SR * 2 && !confirm("録音を破棄しますか？")) return;
   await cleanupAudioCapture();
   appState.recSession++; // orphan any in-flight pre-transcription result
   appState.recPcmChunks = [];
@@ -1512,7 +1544,7 @@ function renderFinalizingLabel() {
   const th = appState.activeThreads || appState.settings.threads;
   const stage = appState.finalizingStageText ? ` · ${appState.finalizingStageText}` : "";
   $("finalizingLabel").textContent =
-    `WASM 文字起こし中 (${th}スレッド · ${appState.finalizingAudioSec} · ${sec}s${stage})`;
+    `文字起こし中… (${sec}s)`;
 }
 
 function beginFinalizing(audioLabel, stageText) {
@@ -1564,11 +1596,14 @@ async function stopAndSaveRecording() {
     inferenceMs: 0,
     status: "transcribing"
   };
+  let draftSaved = false;
   try {
     await dbPut(item);
+    draftSaved = true;
+    requestPersistentStorage();
     await refreshRecordings();
   } catch (e) {
-    showToast("録音の保存に失敗しました: " + fmtErr(e));
+    if (!draftSaved) showToast("ストレージ保存に失敗しました（空き容量を確認してください）");
   }
 
   const st = appState;
@@ -1627,9 +1662,15 @@ async function stopAndSaveRecording() {
     item.errorMessage = message;
     try {
       await dbPut(item);
+      draftSaved = true;
       await refreshRecordings();
     } catch {}
-    showToast("文字起こしエラー: " + message + "（録音は保存済み・再変換で再試行できます）");
+    updateDiag({ error: message });
+    showToast(
+      draftSaved
+        ? "文字起こしに失敗しました（録音は保存済み・再変換で再試行できます）"
+        : "文字起こしに失敗しました。ストレージ保存に失敗しました（空き容量を確認してください）"
+    );
     switchView("viewHome");
   } finally {
     clearInterval(appState.finalizingTimerId);
@@ -1646,6 +1687,11 @@ async function importAudioFile(file) {
     showToast("先にモデルを読み込んでください");
     return;
   }
+  if (appState.importing || appState.retranscribing) {
+    showToast("別の文字起こしが完了するまでお待ちください");
+    return;
+  }
+  appState.importing = true;
   showToast("音声をデコード・文字起こし中...");
   try {
     const arr = await file.arrayBuffer();
@@ -1661,27 +1707,52 @@ async function importAudioFile(file) {
     const pcm = downsampleTo16k(mono, decoded.sampleRate);
     await ctx.close();
 
-    const res = await transcribeClean(pcm, appState.settings.language, transcribeTimeoutMs(pcm.length / TARGET_SR));
     const item = {
       id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
       title: file.name.replace(/\.[^.]+$/, "") || formatDefaultTitle(Date.now()),
       createdAtMs: Date.now(),
       durationMs: Math.round((pcm.length / TARGET_SR) * 1000),
       wavBlob: encodeWavBlob(pcm),
-      transcript: res.text,
-      segments: res.segments,
+      transcript: "",
+      segments: [],
       vadSpans: computeSpeechSpans(pcm),
       ampProfile: computeAmpProfile(pcm),
       modelKey: appState.settings.modelKey,
-      inferenceMs: res.inferenceMs,
-      mode: "full"
+      inferenceMs: 0,
+      mode: "full",
+      status: "transcribing"
     };
+    // Persist the decoded audio first so a failed/timed-out transcription never loses the import.
+    try {
+      await dbPut(item);
+      requestPersistentStorage();
+      appState.recordings = await dbGetAll();
+      renderRecordingsList();
+    } catch (e) {
+      showToast("ストレージ保存に失敗しました（空き容量を確認してください）");
+    }
+    try {
+      const res = await transcribeClean(pcm, appState.settings.language, transcribeTimeoutMs(pcm.length / TARGET_SR));
+      item.transcript = res.text;
+      item.segments = res.segments;
+      item.inferenceMs = res.inferenceMs;
+      item.status = "done";
+      delete item.errorMessage;
+    } catch (e) {
+      item.status = "error";
+      item.errorMessage = fmtErr(e);
+      updateDiag({ error: item.errorMessage });
+      showToast("文字起こしに失敗しました（音声は保存済み・再変換で再試行できます）");
+    }
     await dbPut(item);
     appState.recordings = await dbGetAll();
     renderRecordingsList();
     openDetail(item.id);
   } catch (e) {
-    showToast("ファイル読込エラー: " + e.message);
+    updateDiag({ error: fmtErr(e) });
+    showToast("音声ファイルを読み込めませんでした。対応形式か確認してください");
+  } finally {
+    appState.importing = false;
   }
 }
 
@@ -1711,7 +1782,7 @@ function openDetail(id) {
     (item.status === "transcribing"
       ? "文字起こし中..."
       : item.status === "error"
-        ? `文字起こしに失敗しました: ${item.errorMessage || "不明なエラー"}\n録音は保存されています。「再変換」で再試行できます。`
+        ? "文字起こしに失敗しました。\n録音は保存されています。「再変換」で再試行できます。"
         : "音声が検出されませんでした");
   $("detailTranscript").classList.toggle("dim", !hasText);
   $("detailDurTime").textContent = formatMmSs(item.durationMs);
@@ -1921,6 +1992,12 @@ $("detailRenameBtn").addEventListener("click", async () => {
 $("detailRetranscribeBtn").addEventListener("click", async () => {
   const item = appState.recordings.find((r) => r.id === appState.detailId);
   if (!item || !appState.modelReady) return;
+  if (appState.retranscribing || appState.importing) {
+    showToast("別の文字起こしが完了するまでお待ちください");
+    return;
+  }
+  appState.retranscribing = true;
+  $("detailRetranscribeBtn").disabled = true;
   showToast("再文字起こし中...");
   try {
     const arr = await item.wavBlob.arrayBuffer();
@@ -1953,7 +2030,11 @@ $("detailRetranscribeBtn").addEventListener("click", async () => {
       renderRecordingsList();
       if (appState.detailId === item.id) openDetail(item.id);
     } catch {}
-    showToast("再変換失敗: " + fmtErr(e));
+    updateDiag({ error: fmtErr(e) });
+    showToast("再変換に失敗しました。もう一度お試しください");
+  } finally {
+    appState.retranscribing = false;
+    $("detailRetranscribeBtn").disabled = false;
   }
 });
 

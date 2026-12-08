@@ -41,6 +41,10 @@ class AudioPlayerController(private val scope: CoroutineScope) {
         stop()
         runCatching {
             val mp = MediaPlayer().apply {
+                setOnErrorListener { _, _, _ ->
+                    stop()
+                    true
+                }
                 setDataSource(wavPath)
                 prepare()
                 setOnCompletionListener {
@@ -68,8 +72,8 @@ class AudioPlayerController(private val scope: CoroutineScope) {
         val mp = player ?: return
         val clamped = targetMs.coerceIn(0L, mp.duration.toLong().coerceAtLeast(0L))
         mp.seekTo(clamped.toInt())
-        if (!mp.isPlaying) {
-            mp.start()
+        if (!runCatching { mp.isPlaying }.getOrDefault(false)) {
+            runCatching { mp.start() }
             startPolling()
         }
         _state.value = _state.value.copy(
@@ -93,11 +97,11 @@ class AudioPlayerController(private val scope: CoroutineScope) {
         pollJob = scope.launch {
             while (isActive) {
                 val mp = player ?: break
-                if (!mp.isPlaying) break
-                _state.value = _state.value.copy(
-                    positionMs = mp.currentPosition.toLong(),
-                    durationMs = mp.duration.toLong()
-                )
+                val playing = runCatching { mp.isPlaying }.getOrDefault(false)
+                if (!playing) break
+                val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(0L)
+                val dur = runCatching { mp.duration.toLong() }.getOrDefault(0L)
+                _state.value = _state.value.copy(positionMs = pos, durationMs = dur)
                 delay(60L)
             }
         }
