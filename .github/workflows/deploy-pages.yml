@@ -5,6 +5,7 @@ on:
     branches: [ main ]
     paths:
       - "pwa/**"
+      - "scripts/patch-libwhisper.py"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -18,9 +19,13 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CRISPASR_WASM_URL: https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.57/crispasr-wasm.tar.gz
-  LIBWHISPER_JS_SHA256: 140b603375385a10fc18120eac3ff5de05a4649520c24ba77449c38d96b50875
-  LIBWHISPER_WASM_SHA256: 1f9b816f6cd0a13295848f651262c8a27e64195dd8d88aee2bd87326c7bda674
+  # Browser-safe, low-heap CrispASR v0.8.57 WASM (proxy-to-pthread, 4-thread pool, 128 MiB initial
+  # heap), built by .github/workflows/build-wasm.yml from CrispStrobe/CrispASR commit 328e046a and
+  # published as an immutable release asset.
+  CRISPASR_WASM_URL: https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases/download/wasm-v0.8.57-browser/crispasr-wasm-proxy-to-pthread-lowheap.tar.gz
+  CRISPASR_WASM_TARBALL_SHA256: 872aafdc939ddbed084e5f757ab70a808fe0e176f475027ab0931060f8f254bf
+  LIBWHISPER_JS_SHA256: 5da99570a73132e505054f9c01e28a381328d683af568aebc65cba8f6fd0ed72
+  LIBWHISPER_WASM_SHA256: 879d6d3511e4975363f34a49fbc8bed4d24e78a76ccd9a3e8270046e6e7033bc
 
 jobs:
   build-pages:
@@ -31,39 +36,21 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Fetch and verify CrispASR v0.8.57 WASM runtime
+      - name: Fetch and verify CrispASR v0.8.57 browser WASM runtime
         run: |
-          mkdir -p /tmp/crispasr-wasm pwa/wasm
-          curl -fSL "${CRISPASR_WASM_URL}" -o /tmp/crispasr-wasm.tar.gz
-          tar -xzf /tmp/crispasr-wasm.tar.gz -C /tmp/crispasr-wasm
-          cp /tmp/crispasr-wasm/crispasr-wasm/libwhisper.js pwa/wasm/libwhisper.js
-          cp /tmp/crispasr-wasm/crispasr-wasm/libwhisper.wasm pwa/wasm/libwhisper.wasm
-          cp /tmp/crispasr-wasm/crispasr-wasm/LICENSE pwa/wasm/LICENSE
-          cp /tmp/crispasr-wasm/crispasr-wasm/THIRD_PARTY_NOTICES.txt pwa/wasm/THIRD_PARTY_NOTICES.txt
-          echo "${LIBWHISPER_JS_SHA256}  pwa/wasm/libwhisper.js" | sha256sum -c -
-          echo "${LIBWHISPER_WASM_SHA256}  pwa/wasm/libwhisper.wasm" | sha256sum -c -
-          # Workaround upstream CrispASR v0.8.57 WASM bundle:
-          # 1. Export Module.HEAPU8 for asrTranscribe()
-          # 2. Point pthreadMainJs to locateFile("libwhisper.js") so nested workers inside
-          #    asr-worker.js spawn libwhisper.js instead of recursively spawning asr-worker.js
-          # 3. Expose Module.prewarmPthreads(n) so PTHREAD_POOL_SIZE=0 never deadlocks on pthread_join
-          # 4. Seed Emscripten's private ENV with CRISPASR_MEL_SERIAL=1 (before runtime init) so
-          #    cohere_v2 compute_mel never spawns hardwareConcurrency-many hidden pthreads
-          python3 -c '
-          p = "pwa/wasm/libwhisper.js"
-          src = open(p).read()
-          n1 = "HEAPU8=new Uint8Array(b);"
-          n2 = "var pthreadMainJs=_scriptName;"
-          n3 = ";return Module}})();"
-          n4 = "var ENV={};"
-          assert src.count(n1) == 1 and src.count(n2) == 1 and src.count(n3) == 1 and src.count(n4) == 1
-          src = src.replace(n1, "HEAPU8=new Uint8Array(b);Module[\"HEAPU8\"]=HEAPU8;", 1)
-          src = src.replace(n2, "var pthreadMainJs=locateFile(\"libwhisper.js\");", 1)
-          patch = ";Module[\"prewarmPthreads\"]=async(n)=>{const spawned=[];const jobs=[];while(PThread.unusedWorkers.length<n){const w=PThread.allocateUnusedWorker();spawned.push(w);jobs.push(PThread.loadWasmModuleToWorker(w))}try{await Promise.all(jobs);return PThread.unusedWorkers.length}catch(e){for(const w of spawned){const idx=PThread.unusedWorkers.indexOf(w);if(idx>=0)PThread.unusedWorkers.splice(idx,1);try{w.terminate()}catch{}}throw e}};return Module}})();"
-          src = src.replace(n3, patch, 1)
-          src = src.replace(n4, "var ENV=Object.assign({\"CRISPASR_MEL_SERIAL\":\"1\"},Module[\"ENV\"]||{});", 1)
-          open(p, "w").write(src)
-          '
+          set -euo pipefail
+          work="$(mktemp -d)"
+          mkdir -p pwa/wasm
+          curl -fSL "${CRISPASR_WASM_URL}" -o "${work}/wasm.tar.gz"
+          echo "${CRISPASR_WASM_TARBALL_SHA256}  ${work}/wasm.tar.gz" | sha256sum -c -
+          tar -xzf "${work}/wasm.tar.gz" -C "${work}"
+          src="${work}/crispasr-wasm-proxy-to-pthread-lowheap"
+          echo "${LIBWHISPER_JS_SHA256}  ${src}/libwhisper.js" | sha256sum -c -
+          echo "${LIBWHISPER_WASM_SHA256}  ${src}/libwhisper.wasm" | sha256sum -c -
+          cp "${src}/libwhisper.js" "${src}/libwhisper.wasm" "${src}/LICENSE" "${src}/THIRD_PARTY_NOTICES.txt" pwa/wasm/
+          # Exact-match patches (script aborts unless every needle occurs exactly once):
+          # ENV seed, Module.HEAPU8 export, nested pthread workers load libwhisper.js.
+          python3 scripts/patch-libwhisper.py pwa/wasm/libwhisper.js
           ls -lh pwa/wasm/
 
       - name: Configure GitHub Pages

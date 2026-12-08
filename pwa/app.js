@@ -1,7 +1,7 @@
 // オフライン文字起こし PWA (Cohere Transcribe 2.0 Nano + CrispASR WASM)
 // 100% client-side, zero backend server, OPFS model cache + SHA-256 verification + IndexedDB recordings.
 
-const APP_BUILD = "v9";
+const APP_BUILD = "v10";
 const TARGET_SR = 16000;
 const MODEL_REV = "9a191d6b52e9f34aeb69411cb801c0ec4931f857";
 
@@ -87,24 +87,26 @@ function loadSettings() {
     modelKey: "Q4_K",
     language: "ja",
     liveStreaming: false,
-    threads: 1
+    threads: 4
   };
   try {
     const saved = JSON.parse(localStorage.getItem("ot_settings") || "{}");
-    // Migrate v1-v8 settings: force threads=1 & liveStreaming=false and PERSIST to localStorage
-    if (localStorage.getItem("ot_settings_v9") !== "1") {
+    // Migrate v1-v9 settings: v10 ships the browser-safe proxy-to-pthread WASM (4-thread pool,
+    // ~4x faster than 1 thread), so force threads=4 & liveStreaming=false and PERSIST once.
+    if (localStorage.getItem("ot_settings_v10") !== "1") {
       const migrated = {
         ...def,
         language: saved.language || "ja",
         modelKey: saved.modelKey || "Q4_K",
         liveStreaming: false,
-        threads: 1
+        threads: 4
       };
       localStorage.setItem("ot_settings", JSON.stringify(migrated));
-      localStorage.setItem("ot_settings_v9", "1");
+      localStorage.setItem("ot_settings_v10", "1");
       return migrated;
     }
-    return { ...def, ...saved };
+    // The hosted WASM pool is 4 threads; never exceed it
+    return { ...def, ...saved, threads: Math.max(1, Math.min(4, Number(saved.threads) || def.threads)) };
   } catch {
     return def;
   }

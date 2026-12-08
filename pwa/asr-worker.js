@@ -1,21 +1,38 @@
-// Dedicated Web Worker running CrispASR v0.8.57 WebAssembly (cohere_v2)
+// Dedicated Web Worker running CrispASR v0.8.57 WebAssembly (cohere_v2), build v10.
 // Runs completely off the main thread so waveform/UI stays 60fps smooth.
+//
+// Uses the browser-safe "proxy-to-pthread-lowheap" build: inference runs on a proxied pthread
+// (4-thread pool, 128 MiB initial heap) and this worker's "servicer" thread NEVER blocks, via
+// asrOpenWithOptionsAsync / asrTranscribeAsync. Two rules (same as upstream examples/wasm-tts):
+//   1. Pool workers (self.name === "em-pthread") do ONLY importScripts(loader).
+//   2. Instantiate the module at TOP LEVEL, never from inside onmessage.
+// If the single-thread fallback build is deployed instead, the same worker uses the sync API.
+
+"use strict";
+
+const WASM_BASE = new URL("./wasm/", self.location.href).href;
 
 if (self.name === "em-pthread") {
-  // Safety net: if a browser ever spawns this script URL as an Emscripten pthread,
-  // delegate directly to libwhisper.js which detects globalThis.name === "em-pthread".
-  importScripts("./wasm/libwhisper.js");
+  // Safety net: if a browser ever spawns this script URL as an Emscripten pthread, delegate
+  // directly to libwhisper.js, which detects globalThis.name === "em-pthread".
+  importScripts(WASM_BASE + "libwhisper.js");
 } else {
+  main();
+}
+
+function main() {
+  const WORKER_BUILD = "v10";
+  const MAX_THREADS = 4; // == PTHREAD_POOL_SIZE of the hosted WASM build
   let wasmModule = null;
+  let initError = null;
   let loadedModelKey = null;
   let activeThreads = 1;
   let recentLogs = [];
-  const WORKER_BUILD = "v9";
   let nestedWorkersSpawned = 0;
+  let stage = "boot";
 
-  // Diagnostics: count nested Workers (Emscripten pthreads) created from this worker.
-  // CrispASR v0.8.57 can spawn hidden pthreads (mel extractor, ggml CPU fallback) that
-  // deadlock browser workers, so we surface this number in every diagnostic message.
+  // Diagnostics: count nested Workers (Emscripten pthread pool) created from this worker.
+  // Must be installed BEFORE the module is instantiated. Expected steady state: <= 4.
   if (typeof self.Worker === "function") {
     try {
       const NativeWorker = self.Worker;
@@ -51,13 +68,16 @@ if (self.name === "em-pthread") {
     if (recentLogs.length > 25) recentLogs.shift();
   }
 
-  async function initWasm() {
-    if (wasmModule) return wasmModule;
-    post("status", { message: "WASM 推論エンジンを初期化中..." });
-    const wasmBase = new URL("./wasm/", self.location.href).href;
-    importScripts(wasmBase + "libwhisper.js");
-    wasmModule = await whisper_factory({
-      locateFile: (file) => wasmBase + file,
+  function errText(e) {
+    return e && e.message ? e.message : String(e);
+  }
+
+  // INSTANTIATE AT TOP LEVEL (not inside onmessage): the pthread bootstrap can deadlock when the
+  // factory is first called from an active message event.
+  const wasmReady = (async () => {
+    importScripts(WASM_BASE + "libwhisper.js"); // defines global `whisper_factory`
+    const mod = await whisper_factory({
+      locateFile: (file) => WASM_BASE + file,
       // Belt and braces with the libwhisper.js patch: force serial mel extraction
       ENV: { CRISPASR_MEL_SERIAL: "1" },
       print: (txt) => pushLog(txt),
@@ -68,12 +88,63 @@ if (self.name === "em-pthread") {
         }
       }
     });
-    return wasmModule;
+    wasmModule = mod;
+    stage = "module_ready";
+    return mod;
+  })();
+  // Failures are reported to the page when it asks for work; avoid an unhandled rejection here.
+  wasmReady.catch((e) => {
+    initError = e;
+    stage = "init_failed";
+    pushLog("init failed: " + errText(e));
+  });
+
+  // browserComputeReady() is a synchronous boolean (true once the proxied compute thread has
+  // started and is NOT the calling thread). Poll it; it only exists in the pthread build.
+  async function waitComputeReady(mod, timeoutMs = 15000) {
+    if (typeof mod.browserComputeReady !== "function") return false;
+    const t0 = performance.now();
+    while (!mod.browserComputeReady()) {
+      if (performance.now() - t0 > timeoutMs) {
+        throw new Error("WASM の計算スレッドが起動しませんでした (browserComputeReady timeout)");
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return true;
+  }
+
+  // Async WASM entry points deliver ONE value to the callback: the result, or {error: string}.
+  function callAsync(fn, ...args) {
+    return new Promise((resolve, reject) => {
+      try {
+        fn(...args, (out) => {
+          if (out && typeof out === "object" && !Array.isArray(out) && typeof out.error === "string") {
+            reject(new Error(out.error));
+          } else {
+            resolve(out);
+          }
+        });
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  async function initWasm() {
+    if (initError) throw initError;
+    post("status", { message: "WASM 推論エンジンを初期化中..." });
+    const mod = await wasmReady;
+    const hasProxy = await waitComputeReady(mod);
+    stage = hasProxy ? "compute_ready" : "single_thread_ready";
+    return mod;
   }
 
   async function openModel(modelKey, fileName, bytesBuffer, nThreads) {
     const mod = await initWasm();
-    if (loadedModelKey === modelKey && activeThreads === nThreads) {
+    const hasProxy = typeof mod.asrOpenWithOptionsAsync === "function";
+    const threads = hasProxy ? Math.max(1, Math.min(MAX_THREADS, nThreads | 0 || 1)) : 1;
+
+    if (loadedModelKey === modelKey && activeThreads === threads) {
       post("modelReady", {
         modelKey,
         loadMs: 0,
@@ -86,39 +157,18 @@ if (self.name === "em-pthread") {
     }
 
     post("status", { message: "モデルをメモリへ配置中..." });
+    stage = "fs_write";
     const bytes = new Uint8Array(bytesBuffer);
-
     try {
       mod.FS_createPath("/", "models", true, true);
     } catch {}
     try {
       mod.FS_unlink("/models/" + fileName);
     } catch {}
-
     mod.FS_createDataFile("/models", fileName, bytes, true, true);
     bytesBuffer = null;
 
-    let threads = Math.max(1, Math.min(8, nThreads | 0));
-    if (threads > 1 && typeof mod.prewarmPthreads === "function") {
-      post("status", { message: `WASM スレッド (${threads}) を準備中...` });
-      try {
-        const ready = await Promise.race([
-          mod.prewarmPthreads(threads),
-          new Promise((_, rej) => setTimeout(() => rej(new Error("pthread prewarm timeout")), 8000))
-        ]);
-        if (!ready || ready < threads - 1) {
-          threads = Math.max(1, (ready || 0) + 1);
-        }
-      } catch (e) {
-        pushLog("prewarm fallback -> 1 thread: " + (e && e.message ? e.message : String(e)));
-        threads = 1;
-      }
-    } else if (threads > 1) {
-      threads = 1;
-    }
-
     post("status", { message: `モデルを初期化中 (${threads}スレッド)...` });
-    const t0 = performance.now();
     // Release a previously opened model before opening another one
     if (loadedModelKey && typeof mod.asrClose === "function") {
       try {
@@ -126,17 +176,23 @@ if (self.name === "em-pthread") {
       } catch {}
       loadedModelKey = null;
     }
-    // use_gpu:false avoids ggml's CPU-fallback second backend (which spawns 3 more pthreads)
-    const ok =
-      typeof mod.asrOpenWithOptions === "function"
-        ? mod.asrOpenWithOptions("/models/" + fileName, "cohere_v2", { n_threads: threads, use_gpu: false })
-        : mod.asrOpen("/models/" + fileName, "cohere_v2", threads);
-    const loadMs = Math.round(performance.now() - t0);
 
-    // Weights now live in the WASM heap; free the MEMFS copy of the GGUF (~270 MiB) right away
+    stage = "model_open";
+    const t0 = performance.now();
+    let ok = false;
     try {
-      mod.FS_unlink("/models/" + fileName);
-    } catch {}
+      // use_gpu:false avoids ggml's CPU-fallback second backend (which spawns extra pthreads)
+      const options = { n_threads: threads, use_gpu: false };
+      ok = hasProxy
+        ? await callAsync(mod.asrOpenWithOptionsAsync, "/models/" + fileName, "cohere_v2", options)
+        : mod.asrOpenWithOptions("/models/" + fileName, "cohere_v2", options);
+    } finally {
+      // Weights now live in the WASM heap; free the MEMFS copy of the GGUF right away
+      try {
+        mod.FS_unlink("/models/" + fileName);
+      } catch {}
+    }
+    const loadMs = Math.round(performance.now() - t0);
 
     if (!ok) {
       throw new Error("モデルの読み込みに失敗しました (cohere_v2): " + recentLogs.slice(-3).join(" | "));
@@ -144,6 +200,7 @@ if (self.name === "em-pthread") {
 
     loadedModelKey = modelKey;
     activeThreads = threads;
+    stage = "model_ready";
     post("modelReady", {
       modelKey,
       loadMs,
@@ -181,6 +238,7 @@ if (self.name === "em-pthread") {
         for (let i = 0; i < pcmSamples; i++) sq += pcm[i] * pcm[i];
         const rms = pcmSamples > 0 ? Math.sqrt(sq / pcmSamples) : 0;
         const nestedBefore = nestedWorkersSpawned;
+        stage = "native_enter";
         post("transcribeStage", {
           reqId: msg.reqId,
           stage: "native_enter",
@@ -189,8 +247,13 @@ if (self.name === "em-pthread") {
           nestedWorkers: nestedBefore
         });
         const t0 = performance.now();
-        const rawSegments = wasmModule.asrTranscribe(pcm, lang);
+        // Async: the work is queued onto the proxied compute pthread; this worker stays responsive.
+        const rawSegments =
+          typeof wasmModule.asrTranscribeAsync === "function"
+            ? await callAsync(wasmModule.asrTranscribeAsync, pcm, lang)
+            : wasmModule.asrTranscribe(pcm, lang);
         const inferenceMs = Math.round(performance.now() - t0);
+        stage = "model_ready";
 
         const segments = [];
         if (rawSegments && typeof rawSegments.length === "number") {
@@ -227,6 +290,7 @@ if (self.name === "em-pthread") {
           workerBuild: WORKER_BUILD,
           activeThreads,
           loadedModelKey,
+          stage,
           nestedWorkers: nestedWorkersSpawned,
           heapMiB: heapMiB(),
           recentLogs: recentLogs.slice()
@@ -242,9 +306,10 @@ if (self.name === "em-pthread") {
         post("closed");
       }
     } catch (err) {
+      stage = "error";
       post("error", {
         reqId: msg.reqId || null,
-        message: (err && err.message ? err.message : String(err))
+        message: errText(err)
       });
     }
   };
