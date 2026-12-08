@@ -69,11 +69,17 @@ function loadSettings() {
   const def = {
     modelKey: "Q4_K",
     language: "ja",
-    liveStreaming: true,
-    threads: Math.min(4, Math.max(2, navigator.hardwareConcurrency || 4))
+    liveStreaming: false,
+    threads: 1
   };
   try {
-    return { ...def, ...JSON.parse(localStorage.getItem("ot_settings") || "{}") };
+    const saved = JSON.parse(localStorage.getItem("ot_settings") || "{}");
+    // Migrate previous v1-v6 default (4 threads + liveStreaming) on mobile once
+    if (localStorage.getItem("ot_settings_v7") !== "1") {
+      localStorage.setItem("ot_settings_v7", "1");
+      return { ...def, language: saved.language || "ja", modelKey: saved.modelKey || "Q4_K" };
+    }
+    return { ...def, ...saved };
   } catch {
     return def;
   }
@@ -571,7 +577,7 @@ function toSrt(item) {
   };
   if (item.segments && item.segments.length > 0) {
     return item.segments
-      .map((seg, i) => `${i + 1}\n${fmt(seg.t0 || 0)} --> ${fmt(Math.max(seg.t1 || 0, (seg.t0 || 0) + 500))}\n${(seg.text || "").trim()}`)
+      .map((seg, i) => `${i + 1}\n${fmt((seg.t0 || 0) * 10)} --> ${fmt(Math.max((seg.t1 || 0) * 10, (seg.t0 || 0) * 10 + 500))}\n${(seg.text || "").trim()}`)
       .join("\n\n");
   }
   return item.transcript ? `1\n00:00:00,000 --> ${fmt(item.durationMs || 1000)}\n${item.transcript}\n` : "";
@@ -954,7 +960,7 @@ async function stopAndSaveRecording() {
   const updateFinalizingLabel = () => {
     const sec = ((performance.now() - inferStart) / 1000).toFixed(1);
     const th = appState.activeThreads || appState.settings.threads;
-    $("finalizingLabel").textContent = `文字起こし中... (${th}スレッド · ${sec}s)`;
+    $("finalizingLabel").textContent = `WASM で文字起こし中... (${th}スレッド · ${sec}s)`;
   };
   updateFinalizingLabel();
   clearInterval(appState.finalizingTimerId);
@@ -1153,7 +1159,7 @@ function syncSettingsUi() {
   if (diag) {
     const coi = window.crossOriginIsolated ? "ON" : "OFF";
     const th = appState.activeThreads ? `${appState.activeThreads}スレッド稼働中` : "未読込";
-    diag.textContent = `オフライン文字起こし PWA (v6) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
+    diag.textContent = `オフライン文字起こし PWA (v7) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
   }
 }
 
