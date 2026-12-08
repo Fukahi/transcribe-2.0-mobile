@@ -74,11 +74,14 @@ Community leaders will follow these Community Impact Guidelines in determining t
 
 This Code of Conduct is adapted from the [Contributor Covenant][homepage], version 2.1, available at [https://www.contributor-covenant.org/version/2/1/code_of_conduct.html][v2.1].
 
+The Contributor Covenant is Copyright © 2014–2023 Coraline Ada Ehmke, and is licensed under the [Creative Commons Attribution 4.0 International License (CC BY 4.0)][CC-BY-4.0]. This document is an adapted copy of version 2.1 (a Japanese summary has been added at the top); no endorsement by the original authors is implied.
+
 Community Impact Guidelines were inspired by [Mozilla's code of conduct enforcement ladder][Mozilla CoC].
 
 For answers to common questions about this code of conduct, see the FAQ at [https://www.contributor-covenant.org/faq][FAQ]. Translations are available at [https://www.contributor-covenant.org/translations][translations].
 
 [homepage]: https://www.contributor-covenant.org
+[CC-BY-4.0]: https://creativecommons.org/licenses/by/4.0/
 [v2.1]: https://www.contributor-covenant.org/version/2/1/code_of_conduct.html
 [Mozilla CoC]: https://github.com/mozilla/diversity
 [FAQ]: https://www.contributor-covenant.org/faq
