@@ -1,0 +1,75 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache transcribe.cpp v0.6.0 source
+        id: cache-transcribe
+        uses: actions/cache@v4
+        with:
+          path: third_party/transcribe.cpp
+          key: transcribe-cpp-v0.6.0-src-v1
+
+      - name: Fetch transcribe.cpp v0.6.0
+        if: steps.cache-transcribe.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p third_party
+          git clone --depth 1 --branch v0.6.0 --recurse-submodules --shallow-submodules \
+            https://github.com/handy-computer/transcribe.cpp.git third_party/transcribe.cpp
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK 27.2 & CMake 3.22.1
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" >/dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build Release APK (arm64-v8a)
+        run: gradle assembleRelease --stacktrace
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+          ls -lh dist/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Transcribe-2.0-Mobile-JP-arm64-v8a
+          path: dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0-preview' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Transcribe 2.0 Mobile JP (Preview)' }}
+          files: dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+          generate_release_notes: true

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Transcribe2MobileJP" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E1113</item>
+        <item name="android:statusBarColor">#0E1113</item>
+        <item name="android:navigationBarColor">#0E1113</item>
+    </style>
+</resources>

@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(transcribe_jni LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Static build of transcribe.cpp + ggml linked into a single libtranscribe_jni.so
+set(TRANSCRIBE_BUILD_SHARED    OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_BUILD_TESTS     OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_BUILD_EXAMPLES  OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_BUILD_TOOLS     OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_USE_OPENMP      OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_USE_SYSTEM_BLAS OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_VULKAN          OFF CACHE BOOL "" FORCE)
+set(TRANSCRIBE_INSTALL         OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE                OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP                OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE             OFF CACHE BOOL "" FORCE)
+
+set(TRANSCRIBE_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/transcribe.cpp")
+if(NOT EXISTS "${TRANSCRIBE_CPP_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "third_party/transcribe.cpp not found at ${TRANSCRIBE_CPP_DIR}. "
+        "Clone https://github.com/handy-computer/transcribe.cpp (tag v0.6.0) with submodules.")
+endif()
+
+add_subdirectory("${TRANSCRIBE_CPP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/transcribe_cpp")
+
+add_library(transcribe_jni SHARED
+    transcribe_jni.cpp
+)
+
+target_include_directories(transcribe_jni PRIVATE
+    "${TRANSCRIBE_CPP_DIR}/include"
+)
+
+find_library(ANDROID_LOG_LIB log)
+
+target_link_libraries(transcribe_jni PRIVATE
+    transcribe
+    ${ANDROID_LOG_LIB}
+)
