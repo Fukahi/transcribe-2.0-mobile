@@ -16,6 +16,7 @@ components below. Each component is governed by its own license.
 | [ggml](https://github.com/ggml-org/ggml) (vendored in transcribe.cpp) | see transcribe.cpp `ggml/UPSTREAM` | MIT | Tensor library used by transcribe.cpp |
 | [Silero VAD](https://github.com/snakers4/silero-vad) post-processing (vendored in transcribe.cpp) | 6.2.3 | MIT | VAD segmentation logic |
 | [miniz](https://github.com/richgel999/miniz) (vendored in transcribe.cpp) | see transcribe.cpp `src/third_party/miniz/UPSTREAM` | MIT | Compression-ratio heuristic |
+| [llamafile](https://github.com/Mozilla-Ocho/llamafile) `sgemm` (vendored in ggml) | see transcribe.cpp `ggml/UPSTREAM` | MIT | Optimized matrix-multiplication kernels, enabled with `GGML_LLAMAFILE=ON` |
 | [LLVM libc++](https://libcxx.llvm.org/) (`libc++_shared.so`, from the Android NDK) | NDK r27c | Apache-2.0 WITH LLVM-exception (full text [below](#llvm-libc)) | C++ standard library runtime |
 | [Kotlin](https://kotlinlang.org/) stdlib, [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines), [kotlinx.serialization](https://github.com/Kotlin/kotlinx.serialization) | see `app/build.gradle.kts` | Apache-2.0 (NOTICE texts [below](#kotlinxcoroutines-190-notice)) | App runtime |
 | [AndroidX](https://developer.android.com/jetpack/androidx) / [Jetpack Compose](https://developer.android.com/jetpack/compose) / Material 3 / Material Icons | see `app/build.gradle.kts` | Apache-2.0 | UI and app framework |
@@ -162,6 +163,35 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+### llamafile sgemm
+
+From `ggml/src/ggml-cpu/llamafile/sgemm.cpp` (compiled into the APK because the build sets
+`GGML_LLAMAFILE=ON`).
+
+```
+Copyright 2024 Mozilla Foundation
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### CrispASR
