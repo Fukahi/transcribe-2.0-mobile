@@ -1,0 +1,64 @@
+name: バグ報告 / Bug report
+description: 不具合を報告する / Report something that is not working
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告ありがとうございます。セキュリティ上の問題は公開 Issue ではなく [SECURITY.md](../blob/main/SECURITY.md) の手順で報告してください。
+        録音データや文字起こし結果など、個人情報を含む内容は貼り付けないでください。
+
+        Thanks for the report. Please report security issues privately (see SECURITY.md), and do not paste personal recordings or transcripts.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: プラットフォーム / Platform
+      options:
+        - Android アプリ (APK)
+        - ブラウザ版 (PWA)
+        - ビルド / CI
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 何が起きたか / What happened
+      description: 期待した動作と実際の動作 / Expected vs. actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順 / Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 端末・OS / Device and OS
+      placeholder: "例: Pixel 8a / Android 15、iPhone 15 / iOS 18 Safari、Windows 11 / Chrome 131"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: アプリのバージョン / App version
+      description: Android は APK のファイル名やリリースのタグ、PWA は診断表示の「オフライン文字起こし PWA (v11)」のような表記 / APK release tag, or the PWA build shown in its diagnostics line
+  - type: dropdown
+    id: model
+    attributes:
+      label: 使用モデル / Model
+      options:
+        - Q4_K_M / Q4_K
+        - Q8_0
+        - わからない / Not sure
+  - type: textarea
+    id: logs
+    attributes:
+      label: ログ・スクリーンショット / Logs or screenshots
+      description: エラーメッセージ、logcat、ブラウザのコンソール出力など / Error messages, logcat, browser console
+      render: shell
