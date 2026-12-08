@@ -107,9 +107,6 @@ fun HomeScreen(
                 .statusBarsPadding()
         ) {
             StudioHeader(
-                modelReady = state.modelReady,
-                modelLoading = state.modelLoading,
-                threads = state.settings.threads,
                 importEnabled = state.importing == null && !state.downloadProgress.active,
                 onImportAudio = onImportAudio,
                 onOpenSettings = onOpenSettings,
@@ -250,9 +247,6 @@ fun HomeScreen(
 
 @Composable
 private fun StudioHeader(
-    modelReady: Boolean,
-    modelLoading: Boolean,
-    threads: Int,
     importEnabled: Boolean,
     onImportAudio: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -264,38 +258,13 @@ private fun StudioHeader(
     ) {
         StudioEmblem(tileSize = 42.dp)
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "オフライン文字起こし",
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(5.dp))
-            when {
-                modelReady -> MetaPill(
-                    text = "ARM64 · ${threads}T",
-                    contentColor = AccentEmerald,
-                    containerColor = AccentEmeraldSoft,
-                    borderColor = Color.Transparent,
-                    dotColor = AccentEmerald
-                )
-                modelLoading -> MetaPill(
-                    text = "読込中",
-                    contentColor = AccentAmber,
-                    containerColor = AccentAmberSoft,
-                    borderColor = Color.Transparent,
-                    dotColor = AccentAmber
-                )
-                else -> MetaPill(
-                    text = "未読込",
-                    contentColor = AccentAmber,
-                    containerColor = AccentAmberSoft,
-                    borderColor = Color.Transparent,
-                    dotColor = AccentAmber
-                )
-            }
-        }
+        Text(
+            text = "オフライン文字起こし",
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         Box(
             modifier = Modifier
                 .size(42.dp)
@@ -538,7 +507,6 @@ private fun RecordingCard(
     onTogglePlay: () -> Unit
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val speed = speedMultiplierLabel(item.durationMs, item.inferenceMs)
 
     Row(
         modifier = Modifier
@@ -574,7 +542,7 @@ private fun RecordingCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = TimeFormatters.dateSubtitle(item.createdAtMs),
+                        text = "${TimeFormatters.dateSubtitle(item.createdAtMs)} · ${TimeFormatters.durationMmSs(item.durationMs)}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = TextMuted
                     )
@@ -608,27 +576,6 @@ private fun RecordingCard(
                     .fillMaxWidth()
                     .height(34.dp)
             )
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MetaPill(
-                    text = TimeFormatters.durationMmSs(item.durationMs),
-                    contentColor = TextPrimary
-                )
-                MetaPill(
-                    text = quantShort(item.modelQuant),
-                    contentColor = TextSecondary
-                )
-                if (speed != null) {
-                    MetaPill(
-                        text = speed,
-                        contentColor = AccentEmerald,
-                        containerColor = AccentEmeraldSoft,
-                        borderColor = Color.Transparent
-                    )
-                }
-            }
 
             if (item.transcript.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))

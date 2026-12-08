@@ -1114,25 +1114,7 @@ function switchView(name) {
   }
 }
 
-function renderEnginePill() {
-  const pill = $("enginePill");
-  if (!pill) return;
-  let state = "idle";
-  let text = "未読込";
-  if (appState.modelReady) {
-    state = "ready";
-    text = `LOCAL · ${appState.activeThreads || appState.settings.threads}T`;
-  } else if (appState.downloading || appState.modelBusy) {
-    state = "loading";
-    text = "読み込み中";
-  }
-  pill.dataset.state = state;
-  $("enginePillText").textContent = text;
-  const chip = $("recEngineChip");
-  if (chip) {
-    chip.textContent = `${appState.activeThreads || appState.settings.threads}T · ${appState.settings.liveStreaming ? "先読み" : "通常"}`;
-  }
-}
+function renderEnginePill() {}
 
 function renderModelCard(errMsg = null) {
   const meta = MODELS[appState.settings.modelKey];
@@ -1210,7 +1192,6 @@ function renderRecordingsList() {
     const card = document.createElement("div");
     card.className = "rec-card";
     const isPlaying = appState.playingId === item.id && !appState.audioEl.paused;
-    const speed = speedBadge(item);
     card.innerHTML = `
       <div class="rec-card-top">
         <div class="rec-card-title">${escapeHtml(item.title)}</div>
@@ -1223,12 +1204,7 @@ function renderRecordingsList() {
         </button>
       </div>
       <canvas class="spark-canvas"></canvas>
-      <div class="badge-row">
-        <span class="badge">${formatDateSub(item.createdAtMs)}</span>
-        <span class="badge">${escapeHtml(item.modelKey || "Q4_K")}</span>
-        ${speed ? `<span class="badge ${speed.cls}">${escapeHtml(speed.text)}</span>` : ""}
-        <span class="badge">${formatMmSs(item.durationMs)}</span>
-      </div>
+      <div class="rec-card-meta">${formatDateSub(item.createdAtMs)} · ${formatMmSs(item.durationMs)}</div>
       ${
         item.status === "transcribing"
           ? '<div class="rec-card-preview pending">文字起こし中...</div>'
@@ -1760,15 +1736,7 @@ async function importAudioFile(file) {
 // Detail & Audio Playback
 // =========================================================================
 function renderDetailPills(item) {
-  const pills = [{ text: item.modelKey || "Q4_K", cls: "" }];
-  const speed = speedBadge(item);
-  if (speed) pills.push(speed);
-  if (item.mode === "prefetch") pills.push({ text: "高速先読み", cls: "emerald" });
-  pills.push({ text: formatDateSub(item.createdAtMs), cls: "" });
-  pills.push({ text: formatMmSs(item.durationMs), cls: "" });
-  $("detailPills").innerHTML = pills
-    .map((p) => `<span class="badge ${p.cls}">${escapeHtml(p.text)}</span>`)
-    .join("");
+  $("detailPills").textContent = `${formatDateSub(item.createdAtMs)} · ${formatMmSs(item.durationMs)}`;
 }
 
 function openDetail(id) {

@@ -1,7 +1,7 @@
 // Offline app-shell cache + COOP/COEP header injection.
 // Network-first for HTML/JS/CSS (cache fallback offline); cache-first for the WASM binary.
 
-const CACHE_NAME = "offline-transcribe-pwa-v11";
+const CACHE_NAME = "offline-transcribe-pwa-v12";
 const APP_SHELL = [
   "./",
   "./index.html",

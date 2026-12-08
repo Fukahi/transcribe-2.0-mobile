@@ -203,14 +203,8 @@ fun DetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val speedText = if (item.inferenceMs > 0 && item.durationMs > 0) {
-                        val rtf = item.inferenceMs.toFloat() / item.durationMs
-                        "${item.modelQuant} · %.2fs (%.1fx)".format(item.inferenceMs / 1000f, 1f / rtf.coerceAtLeast(0.01f))
-                    } else {
-                        item.modelQuant
-                    }
                     Text(
-                        text = speedText,
+                        text = "${TimeFormatters.dateSubtitle(item.createdAtMs)} · ${TimeFormatters.durationMmSs(item.durationMs)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextMuted
                     )

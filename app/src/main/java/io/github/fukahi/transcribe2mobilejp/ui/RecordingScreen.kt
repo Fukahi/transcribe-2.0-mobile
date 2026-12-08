@@ -95,21 +95,14 @@ fun RecordingScreen(
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        // Top bar: REC badge + model/thread badge, large tabular timer beneath
+        // Top bar: REC badge, large tabular timer beneath
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalAlignment = Alignment.CenterVertically
         ) {
             RecBadge(isPaused = rec.isPaused)
-            if (modelQuant.isNotEmpty()) {
-                MetaPill(
-                    text = if (threads > 0) "${quantShort(modelQuant)} · ${threads}T" else quantShort(modelQuant),
-                    contentColor = TextSecondary
-                )
-            }
         }
 
         Text(
