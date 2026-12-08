@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,9 +36,11 @@ import androidx.core.content.ContextCompat
 import io.github.fukahi.transcribe2mobilejp.ui.AppScreen
 import io.github.fukahi.transcribe2mobilejp.ui.DetailScreen
 import io.github.fukahi.transcribe2mobilejp.ui.HomeScreen
+import io.github.fukahi.transcribe2mobilejp.ui.LocalAppStrings
 import io.github.fukahi.transcribe2mobilejp.ui.MainViewModel
 import io.github.fukahi.transcribe2mobilejp.ui.RecordingScreen
 import io.github.fukahi.transcribe2mobilejp.ui.SettingsSheet
+import io.github.fukahi.transcribe2mobilejp.ui.stringsFor
 import io.github.fukahi.transcribe2mobilejp.ui.theme.BgCanvas
 import io.github.fukahi.transcribe2mobilejp.ui.theme.TranscribeTheme
 import kotlinx.coroutines.launch
@@ -84,6 +87,7 @@ class MainActivity : ComponentActivity() {
                 val vm = viewModel
                 val state by vm.uiState.collectAsState()
                 val playback by vm.playbackState.collectAsState()
+                val strings = stringsFor(state.settings.uiLanguage)
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
 
@@ -94,7 +98,7 @@ class MainActivity : ComponentActivity() {
                         vm.startRecording()
                     } else {
                         scope.launch {
-                            snackbarHostState.showSnackbar("録音にはマイク権限が必要です")
+                            snackbarHostState.showSnackbar(strings.micPermissionRequired)
                         }
                     }
                 }
@@ -111,7 +115,7 @@ class MainActivity : ComponentActivity() {
                         !vm.isModelCached(quant)
                     ) {
                         scope.launch {
-                            snackbarHostState.showSnackbar("先に設定からモデルをダウンロードしてください")
+                            snackbarHostState.showSnackbar(strings.downloadModelFromSettings)
                         }
                         return
                     }
@@ -155,80 +159,82 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    when (val screen = state.screen) {
-                        AppScreen.Home -> {
-                            HomeScreen(
-                                state = state,
-                                playback = playback,
-                                onSearchChange = vm::updateSearchQuery,
-                                onOpenSettings = { vm.setShowSettings(true) },
-                                onImportAudio = ::requestImport,
-                                onCancelImport = vm::cancelImport,
-                                onDownloadModel = { vm.downloadSelectedModel() },
-                                onStartRecord = ::requestMicAndRecord,
-                                onOpenRecording = vm::openDetail,
-                                onTogglePlay = { item ->
-                                    vm.playerController.togglePlay(item.id, item.wavPath)
-                                }
-                            )
-                        }
-                        AppScreen.Recording -> {
-                            RecordingScreen(
-                                rec = state.activeRecording,
-                                liveStreamingEnabled = state.settings.liveStreaming,
-                                onTogglePause = vm::togglePauseRecording,
-                                onStop = vm::stopAndSaveRecording,
-                                onDiscard = vm::discardRecording,
-                                modelQuant = state.settings.selectedQuant.id,
-                                threads = state.settings.threads
-                            )
-                        }
-                        is AppScreen.Detail -> {
-                            val item = state.recordings.firstOrNull { it.id == screen.recordingId }
-                            if (item != null) {
-                                DetailScreen(
-                                    item = item,
+                CompositionLocalProvider(LocalAppStrings provides strings) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (val screen = state.screen) {
+                            AppScreen.Home -> {
+                                HomeScreen(
+                                    state = state,
                                     playback = playback,
-                                    isRetranscribing = state.retranscribingId == item.id,
-                                    retranscribeLabel = state.retranscribeProgress,
-                                    onBack = vm::goHome,
-                                    onTogglePlay = {
+                                    onSearchChange = vm::updateSearchQuery,
+                                    onOpenSettings = { vm.setShowSettings(true) },
+                                    onImportAudio = ::requestImport,
+                                    onCancelImport = vm::cancelImport,
+                                    onDownloadModel = { vm.downloadSelectedModel() },
+                                    onStartRecord = ::requestMicAndRecord,
+                                    onOpenRecording = vm::openDetail,
+                                    onTogglePlay = { item ->
                                         vm.playerController.togglePlay(item.id, item.wavPath)
-                                    },
-                                    onSeekTo = { ms ->
-                                        vm.playerController.seekTo(item.id, item.wavPath, ms)
-                                    },
-                                    onRename = { newTitle -> vm.renameRecording(item.id, newTitle) },
-                                    onRetranscribe = { vm.retranscribeRecording(item.id) },
-                                    onDelete = { vm.deleteRecording(item.id) },
-                                    onNotify = { msg ->
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
                                     }
                                 )
-                            } else {
-                                vm.goHome()
+                            }
+                            AppScreen.Recording -> {
+                                RecordingScreen(
+                                    rec = state.activeRecording,
+                                    liveStreamingEnabled = state.settings.liveStreaming,
+                                    onTogglePause = vm::togglePauseRecording,
+                                    onStop = vm::stopAndSaveRecording,
+                                    onDiscard = vm::discardRecording,
+                                    modelQuant = state.settings.selectedQuant.id,
+                                    threads = state.settings.threads
+                                )
+                            }
+                            is AppScreen.Detail -> {
+                                val item = state.recordings.firstOrNull { it.id == screen.recordingId }
+                                if (item != null) {
+                                    DetailScreen(
+                                        item = item,
+                                        playback = playback,
+                                        isRetranscribing = state.retranscribingId == item.id,
+                                        retranscribeLabel = state.retranscribeProgress,
+                                        onBack = vm::goHome,
+                                        onTogglePlay = {
+                                            vm.playerController.togglePlay(item.id, item.wavPath)
+                                        },
+                                        onSeekTo = { ms ->
+                                            vm.playerController.seekTo(item.id, item.wavPath, ms)
+                                        },
+                                        onRename = { newTitle -> vm.renameRecording(item.id, newTitle) },
+                                        onRetranscribe = { vm.retranscribeRecording(item.id) },
+                                        onDelete = { vm.deleteRecording(item.id) },
+                                        onNotify = { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }
+                                    )
+                                } else {
+                                    vm.goHome()
+                                }
                             }
                         }
-                    }
 
-                    if (state.showSettings) {
-                        SettingsSheet(
-                            state = state,
-                            onDismiss = { vm.setShowSettings(false) },
-                            onUpdateSettings = vm::updateSettings,
-                            onDownloadQuant = vm::downloadSelectedModel,
-                            onDeleteQuant = vm::deleteModelQuant
+                        if (state.showSettings) {
+                            SettingsSheet(
+                                state = state,
+                                onDismiss = { vm.setShowSettings(false) },
+                                onUpdateSettings = vm::updateSettings,
+                                onDownloadQuant = vm::downloadSelectedModel,
+                                onDeleteQuant = vm::deleteModelQuant
+                            )
+                        }
+
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 104.dp)
                         )
                     }
-
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .navigationBarsPadding()
-                            .padding(bottom = 104.dp)
-                    )
                 }
             }
         }

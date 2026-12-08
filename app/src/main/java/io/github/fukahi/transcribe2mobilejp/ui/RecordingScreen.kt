@@ -85,6 +85,7 @@ fun RecordingScreen(
     modelQuant: String = "",
     threads: Int = 0
 ) {
+    val strings = LocalAppStrings.current
     var showDiscardDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -184,7 +185,7 @@ fun RecordingScreen(
                             strokeWidth = 3.dp
                         )
                         Text(
-                            text = "高精度で文字起こし中...",
+                            text = strings.finalizing,
                             style = MaterialTheme.typography.titleMedium,
                             color = TextPrimary
                         )
@@ -213,15 +214,15 @@ fun RecordingScreen(
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
             containerColor = BgSurface,
-            title = { Text("録音を破棄しますか？", color = TextPrimary) },
+            title = { Text(strings.discardTitle, color = TextPrimary) },
             confirmButton = {
                 TextButton(onClick = {
                     showDiscardDialog = false
                     onDiscard()
-                }) { Text("破棄する", color = AccentAmber) }
+                }) { Text(strings.discardConfirm, color = AccentAmber) }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) { Text("キャンセル") }
+                TextButton(onClick = { showDiscardDialog = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -229,6 +230,7 @@ fun RecordingScreen(
 
 @Composable
 private fun RecBadge(isPaused: Boolean) {
+    val strings = LocalAppStrings.current
     val transition = rememberInfiniteTransition(label = "rec_pulse")
     val pulse by transition.animateFloat(
         initialValue = 0.3f,
@@ -256,7 +258,7 @@ private fun RecBadge(isPaused: Boolean) {
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = if (isPaused) "PAUSED" else "REC",
+            text = if (isPaused) strings.recPaused else strings.recBadge,
             color = tint,
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -267,8 +269,9 @@ private fun RecBadge(isPaused: Boolean) {
 
 @Composable
 private fun VadStatusBadge(speaking: Boolean, modifier: Modifier = Modifier) {
+    val strings = LocalAppStrings.current
     MetaPill(
-        text = if (speaking) "発話検出" else "音声待機中",
+        text = if (speaking) strings.vadSpeaking else strings.vadListening,
         modifier = modifier,
         contentColor = if (speaking) AccentEmerald else TextMuted,
         containerColor = if (speaking) AccentEmeraldSoft else BgCanvas.copy(alpha = 0.6f),
@@ -286,6 +289,7 @@ private fun StudioDeck(
     onStop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -304,13 +308,13 @@ private fun StudioDeck(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "破棄",
+                    contentDescription = strings.discard,
                     tint = TextSecondary,
                     modifier = Modifier.size(24.dp)
                 )
             }
             Spacer(Modifier.height(5.dp))
-            Text(text = "破棄", color = TextMuted, fontSize = 11.sp)
+            Text(text = strings.discard, color = TextMuted, fontSize = 11.sp)
         }
 
         // Center: pause / resume (outlined ring)
@@ -328,14 +332,14 @@ private fun StudioDeck(
             ) {
                 Icon(
                     imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = if (isPaused) "再開" else "一時停止",
+                    contentDescription = if (isPaused) strings.resume else strings.pause,
                     tint = if (isPaused) AccentEmerald else TextPrimary,
                     modifier = Modifier.size(32.dp)
                 )
             }
             Spacer(Modifier.height(5.dp))
             Text(
-                text = if (isPaused) "再開" else "一時停止",
+                text = if (isPaused) strings.resume else strings.pause,
                 color = TextMuted,
                 fontSize = 11.sp
             )
@@ -360,7 +364,7 @@ private fun StudioDeck(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "完了して保存",
+                text = strings.doneAndSave,
                 color = BgCanvas,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold
@@ -450,6 +454,7 @@ private fun LiveTranscriptPane(
     rec: ActiveRecordingState,
     liveStreamingEnabled: Boolean
 ) {
+    val strings = LocalAppStrings.current
     val scroll = rememberScrollState()
     LaunchedEffect(rec.committedText, rec.partialText) {
         scroll.animateScrollTo(scroll.maxValue)
@@ -469,7 +474,7 @@ private fun LiveTranscriptPane(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (liveStreamingEnabled) "ライブ文字起こし" else "録音停止後に一括文字起こし",
+                text = if (liveStreamingEnabled) strings.liveTitle else strings.batchTitle,
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary,
                 letterSpacing = 1.sp
@@ -486,9 +491,9 @@ private fun LiveTranscriptPane(
             if (rec.committedText.isBlank() && rec.partialText.isBlank()) {
                 Text(
                     text = if (liveStreamingEnabled) {
-                        "話しかけるとリアルタイムで文字起こしが表示されます..."
+                        strings.livePlaceholder
                     } else {
-                        "「完了して保存」を押すと高精度に一括文字起こしします。"
+                        strings.batchPlaceholder
                     },
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextMuted

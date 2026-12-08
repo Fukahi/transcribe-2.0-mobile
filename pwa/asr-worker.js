@@ -117,7 +117,7 @@ function main() {
 
   async function initWasm() {
     if (initError) throw initError;
-    post("status", { message: "WASM 推論エンジンを初期化中..." });
+    post("status", { key: "worker.initEngine", message: "WASM 推論エンジンを初期化中..." });
     const mod = await wasmReady;
     const hasProxy = await waitComputeReady(mod);
     stage = hasProxy ? "compute_ready" : "single_thread_ready";
@@ -141,7 +141,7 @@ function main() {
       return;
     }
 
-    post("status", { message: "モデルをメモリへ配置中...", progress: 72 });
+    post("status", { key: "worker.placing", message: "モデルをメモリへ配置中...", progress: 72 });
     stage = "fs_write";
     const bytes = new Uint8Array(bytesBuffer);
     try {
@@ -153,7 +153,7 @@ function main() {
     mod.FS_createDataFile("/models", fileName, bytes, true, true);
     bytesBuffer = null;
 
-    post("status", { message: `モデルを初期化中 (${threads}スレッド)...`, progress: 82 });
+    post("status", { key: "worker.initModel", vars: { threads }, message: `モデルを初期化中 (${threads}スレッド)...`, progress: 82 });
     // Release a previously opened model before opening another one
     if (loadedModelKey && typeof mod.asrClose === "function") {
       try {

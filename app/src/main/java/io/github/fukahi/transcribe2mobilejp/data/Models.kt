@@ -79,22 +79,29 @@ data class AppSettings(
     val language: String = "ja",
     val cleanStyle: Boolean = true,
     val threads: Int = 4,
-    val liveStreaming: Boolean = true
+    val liveStreaming: Boolean = true,
+    /** UI display language: "ja" (default) or "en". Missing in old settings.json -> "ja". */
+    val uiLanguage: String = "ja"
 )
 
 object TimeFormatters {
-    fun defaultTitle(epochMs: Long): String {
-        val sdf = SimpleDateFormat("M月d日 (HH:mm)", Locale.JAPAN)
+    /** `12月8日 (21:49)` in ja, `Dec 8 (21:49)` in en. */
+    fun defaultTitle(epochMs: Long, uiLanguage: String = "ja"): String {
+        val sdf = if (uiLanguage == "en") SimpleDateFormat("MMM d (HH:mm)", Locale.US)
+        else SimpleDateFormat("M月d日 (HH:mm)", Locale.JAPAN)
         return sdf.format(Date(epochMs))
     }
 
-    fun dateSubtitle(epochMs: Long): String {
-        val sdf = SimpleDateFormat("M月d日(E)", Locale.JAPAN)
+    /** `12月8日(火)` in ja, `Dec 8 (Tue)` in en. */
+    fun dateSubtitle(epochMs: Long, uiLanguage: String = "ja"): String {
+        val sdf = if (uiLanguage == "en") SimpleDateFormat("MMM d (E)", Locale.US)
+        else SimpleDateFormat("M月d日(E)", Locale.JAPAN)
         return sdf.format(Date(epochMs))
     }
 
-    fun monthHeader(epochMs: Long): String {
-        val sdf = SimpleDateFormat("M月", Locale.JAPAN)
+    fun monthHeader(epochMs: Long, uiLanguage: String = "ja"): String {
+        val sdf = if (uiLanguage == "en") SimpleDateFormat("MMM", Locale.US)
+        else SimpleDateFormat("M月", Locale.JAPAN)
         return sdf.format(Date(epochMs))
     }
 

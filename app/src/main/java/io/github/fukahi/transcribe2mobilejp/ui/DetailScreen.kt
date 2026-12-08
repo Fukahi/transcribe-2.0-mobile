@@ -104,6 +104,7 @@ fun DetailScreen(
     onDelete: () -> Unit,
     onNotify: (String) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val context = LocalContext.current
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
@@ -132,7 +133,7 @@ fun DetailScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "戻る",
+                    contentDescription = strings.back,
                     tint = TextPrimary
                 )
             }
@@ -148,17 +149,17 @@ fun DetailScreen(
             IconButton(onClick = { showRenameDialog = true }) {
                 Icon(
                     imageVector = Icons.Rounded.Edit,
-                    contentDescription = "名前変更",
+                    contentDescription = strings.rename,
                     tint = TextSecondary
                 )
             }
             IconButton(onClick = {
                 copySensitiveText(context, "Transcript", item.transcript)
-                onNotify("文字起こしをコピーしました")
+                onNotify(strings.copiedTranscript)
             }) {
                 Icon(
                     imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = "コピー",
+                    contentDescription = strings.copyLabel,
                     tint = TextSecondary
                 )
             }
@@ -167,18 +168,18 @@ fun DetailScreen(
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, item.transcript)
                 }
-                context.startActivity(Intent.createChooser(share, "文字起こし本文を共有"))
+                context.startActivity(Intent.createChooser(share, strings.shareChooser))
             }) {
                 Icon(
                     imageVector = Icons.Rounded.Share,
-                    contentDescription = "文字起こし本文を共有",
+                    contentDescription = strings.shareChooser,
                     tint = TextSecondary
                 )
             }
             IconButton(onClick = { showDeleteDialog = true }) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "削除",
+                    contentDescription = strings.delete,
                     tint = TextSecondary
                 )
             }
@@ -205,7 +206,7 @@ fun DetailScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${TimeFormatters.dateSubtitle(item.createdAtMs)} · ${TimeFormatters.durationMmSs(item.durationMs)}",
+                        text = "${TimeFormatters.dateSubtitle(item.createdAtMs, strings.code)} · ${TimeFormatters.durationMmSs(item.durationMs)}",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextMuted
                     )
@@ -219,11 +220,11 @@ fun DetailScreen(
                                 .clickable {
                                     val srt = TimeFormatters.toSrt(item)
                                     copySensitiveText(context, "SRT Subtitles", srt)
-                                    onNotify("SRT字幕をコピーしました")
+                                    onNotify(strings.copiedSrt)
                                 }
                         ) {
                             Text(
-                                text = "SRTコピー",
+                                text = strings.copySrt,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TextPrimary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -256,7 +257,7 @@ fun DetailScreen(
                                 }
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = if (isRetranscribing && retranscribeLabel != null) retranscribeLabel else "再変換",
+                                    text = if (isRetranscribing && retranscribeLabel != null) retranscribeLabel else strings.retranscribe,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = AccentEmerald
                                 )
@@ -323,7 +324,7 @@ fun DetailScreen(
                         )
                     } else {
                         Text(
-                            text = "音声が検出されませんでした",
+                            text = strings.noSpeech,
                             style = MaterialTheme.typography.bodyLarge,
                             color = TextMuted
                         )
@@ -377,7 +378,7 @@ fun DetailScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "一時停止" else "再生",
+                                contentDescription = if (isPlaying) strings.pause else strings.play,
                                 tint = BgCanvas,
                                 modifier = Modifier.size(30.dp)
                             )
@@ -398,7 +399,7 @@ fun DetailScreen(
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
             containerColor = BgSurface,
-            title = { Text("タイトルを編集", color = TextPrimary) },
+            title = { Text(strings.editTitle, color = TextPrimary) },
             text = {
                 OutlinedTextField(
                     value = titleInput,
@@ -410,10 +411,10 @@ fun DetailScreen(
                 TextButton(onClick = {
                     onRename(titleInput)
                     showRenameDialog = false
-                }) { Text("保存") }
+                }) { Text(strings.save) }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("キャンセル") }
+                TextButton(onClick = { showRenameDialog = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -422,16 +423,16 @@ fun DetailScreen(
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             containerColor = BgSurface,
-            title = { Text("この録音を削除しますか？", color = TextPrimary) },
-            text = { Text("音声ファイルと文字起こし結果が端末から完全に削除されます。", color = TextSecondary) },
+            title = { Text(strings.deleteTitle, color = TextPrimary) },
+            text = { Text(strings.deleteBody, color = TextSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
                     onDelete()
-                }) { Text("削除", color = AccentAmber) }
+                }) { Text(strings.delete, color = AccentAmber) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("キャンセル") }
+                TextButton(onClick = { showDeleteDialog = false }) { Text(strings.cancel) }
             }
         )
     }

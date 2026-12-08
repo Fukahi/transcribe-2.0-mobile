@@ -15,7 +15,7 @@ const names = [
   "trimSilencePcm", "formatTrimDiag", "offsetSegments", "joinTranscripts", "advanceVadState",
   "shouldCommitUtterance", "findQuietCut", "sliceChunks", "computeAmpProfile", "profileFromSpans",
   "resampleBars", "migrateSettings", "PRE_MIN_SPEECH_MS", "PRE_MIN_SILENCE_MS", "PRE_MAX_UNCOMMITTED_MS",
-  "TAIL_MIN_S", "IMPORT_CHUNK_S", "chunkRanges"
+  "TAIL_MIN_S", "IMPORT_CHUNK_S", "chunkRanges", "I18N", "normUiLang", "t", "formatDefaultTitle", "formatDateSub"
 ];
 const ctx = {};
 vm.createContext(ctx);
@@ -243,10 +243,10 @@ test("computeAmpProfile returns 40 bins in [0,1]; profileFromSpans falls back fo
 // ---------------------------------------------------------------- settings migration
 test("migrateSettings: pre-v11 settings are forced to threads=4 + liveStreaming ON and persisted", () => {
   const m = U.migrateSettings({ language: "en", modelKey: "Q8_0", threads: 1, liveStreaming: false }, null);
-  assert.deepEqual(plain(m.settings), { modelKey: "Q8_0", language: "en", liveStreaming: true, threads: 4 });
+  assert.deepEqual(plain(m.settings), { modelKey: "Q8_0", language: "en", liveStreaming: true, threads: 4, uiLanguage: "ja" });
   assert.equal(m.persist, true);
   const empty = U.migrateSettings({}, null);
-  assert.deepEqual(plain(empty.settings), { modelKey: "Q4_K", language: "ja", liveStreaming: true, threads: 4 });
+  assert.deepEqual(plain(empty.settings), { modelKey: "Q4_K", language: "ja", liveStreaming: true, threads: 4, uiLanguage: "ja" });
 });
 
 test("migrateSettings: after migration, user choices persist and threads are clamped to 1..4", () => {
@@ -259,11 +259,68 @@ test("migrateSettings: after migration, user choices persist and threads are cla
   assert.equal(U.migrateSettings(null, "1").settings.liveStreaming, true);
 });
 
+test("migrateSettings: uiLanguage defaults to ja and is clamped to ja|en (both migration paths)", () => {
+  assert.equal(U.migrateSettings({}, "1").settings.uiLanguage, "ja");
+  assert.equal(U.migrateSettings(null, null).settings.uiLanguage, "ja");
+  assert.equal(U.migrateSettings({ uiLanguage: "en" }, "1").settings.uiLanguage, "en");
+  assert.equal(U.migrateSettings({ uiLanguage: "en" }, null).settings.uiLanguage, "en");
+  assert.equal(U.migrateSettings({ uiLanguage: "fr" }, "1").settings.uiLanguage, "ja");
+  assert.equal(U.migrateSettings({ uiLanguage: 5 }, null).settings.uiLanguage, "ja");
+  // an old saved blob without uiLanguage keeps every other user choice
+  const old = U.migrateSettings({ language: "auto", liveStreaming: false, threads: 2, modelKey: "Q8_0" }, "1").settings;
+  assert.deepEqual(plain(old), { modelKey: "Q8_0", language: "auto", liveStreaming: false, threads: 2, uiLanguage: "ja" });
+  assert.equal(U.normUiLang("en"), "en");
+  assert.equal(U.normUiLang(undefined), "ja");
+});
+
+test("I18N: ja and en tables have identical key sets and no empty values", () => {
+  const ja = Object.keys(U.I18N.ja).sort();
+  const en = Object.keys(U.I18N.en).sort();
+  assert.deepEqual(ja.filter((k) => !en.includes(k)), [], "keys missing in en");
+  assert.deepEqual(en.filter((k) => !ja.includes(k)), [], "keys missing in ja");
+  for (const k of ja) {
+    assert.ok(U.I18N.ja[k] && U.I18N.en[k], `empty translation for ${k}`);
+    const vars = (v) => (v.match(/\{\w+\}/g) || []).sort().join(",");
+    assert.equal(vars(U.I18N.en[k]), vars(U.I18N.ja[k]), `placeholder mismatch for ${k}`);
+  }
+});
+
+test("I18N: every data-i18n* key in index.html and every t(\"...\") key in app.js exists", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "pwa", "index.html"), "utf8");
+  const keys = new Set();
+  for (const m of html.matchAll(/data-i18n(?:-placeholder|-aria|-title)?="([^"]+)"/g)) keys.add(m[1]);
+  for (const m of src.matchAll(/\bt\("([\w.]+)"/g)) keys.add(m[1]);
+  for (const m of src.matchAll(/"((?:splash|worker)\.\w+)"/g)) keys.add(m[1]);
+  for (const m of src.matchAll(/labelKey: "([\w.]+)"/g)) keys.add(m[1]);
+  assert.ok(keys.size > 40);
+  for (const k of keys) assert.ok(k in U.I18N.ja, `missing i18n key: ${k}`);
+});
+
+test("t(): switches language, interpolates vars and falls back to the key", () => {
+  vm.runInContext('uiLang = "ja"', ctx);
+  assert.equal(U.t("home.startRecording"), "録音を開始");
+  assert.equal(U.t("import.transcribingN", { done: 2, total: 7 }), "文字起こし中 (2/7)...");
+  vm.runInContext('uiLang = "en"', ctx);
+  assert.equal(U.t("home.startRecording"), "Start recording");
+  assert.equal(U.t("import.transcribingN", { done: 2, total: 7 }), "Transcribing (2/7)...");
+  assert.equal(U.t("settings.uiLang"), "Display language");
+  assert.equal(U.t("no.such.key"), "no.such.key");
+  vm.runInContext('uiLang = "ja"', ctx);
+});
+
+test("date formatters follow the display language", () => {
+  const ms = new Date(2026, 11, 8, 21, 49).getTime(); // Dec 8 2026 (Tue)
+  assert.equal(U.formatDateSub(ms, "ja"), "12月8日(火)");
+  assert.equal(U.formatDateSub(ms, "en"), "Dec 8 (Tue)");
+  assert.equal(U.formatDefaultTitle(ms, "ja"), "12月8日 (21:49)");
+  assert.equal(U.formatDefaultTitle(ms, "en"), "Dec 8 (21:49)");
+});
+
 test("app.js wiring: versions, flag key and defaults", () => {
   assert.match(src, /const APP_BUILD = "v11";/);
   assert.match(src, /const SETTINGS_FLAG = "ot_settings_v11";/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "asr-worker.js"), "utf8"), /const WORKER_BUILD = "v11";/);
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v\d+"/);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v18"/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /offline-transcribe-pwa-/); // prune filter keeps models-v1
 });
 
