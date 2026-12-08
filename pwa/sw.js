@@ -1,8 +1,8 @@
-// Service Worker v6: Offline App Shell Cache + COOP/COEP header injection
+// Service Worker v9: Offline App Shell Cache + COOP/COEP header injection
 // Network-first for lightweight HTML/JS/CSS (always picks up updates in 1 reload when online,
 // falls back to Cache Storage when offline); Cache-first for the 14 MB immutable WASM binary.
 
-const CACHE_NAME = "offline-transcribe-pwa-v8";
+const CACHE_NAME = "offline-transcribe-pwa-v9";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -22,7 +22,14 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      // Only prune stale app-shell caches; NEVER touch "offline-transcribe-models-v1" (downloaded models)
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.startsWith("offline-transcribe-pwa-") && k !== CACHE_NAME)
+            .map((k) => caches.delete(k))
+        )
+      )
       .then(() => self.clients.claim())
   );
 });

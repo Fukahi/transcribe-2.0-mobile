@@ -1,6 +1,7 @@
 // オフライン文字起こし PWA (Cohere Transcribe 2.0 Nano + CrispASR WASM)
 // 100% client-side, zero backend server, OPFS model cache + SHA-256 verification + IndexedDB recordings.
 
+const APP_BUILD = "v9";
 const TARGET_SR = 16000;
 const MODEL_REV = "9a191d6b52e9f34aeb69411cb801c0ec4931f857";
 
@@ -39,6 +40,22 @@ const appState = {
   workerReqId: 0,
   pendingRequests: new Map(),
   finalizingTimerId: null,
+  finalizingStartMs: 0,
+  finalizingAudioSec: "0.0",
+  finalizingStageText: "",
+  // On-device diagnostics (shown in Settings > 診断ログ)
+  diag: {
+    appBuild: APP_BUILD,
+    workerBuild: "-",
+    nestedWorkers: 0,
+    heapMiB: 0,
+    lastStage: "idle",
+    lastPcmSamples: 0,
+    lastRms: 0,
+    lastInferMs: 0,
+    lastError: "",
+    recentLogs: []
+  },
   // Recording
   recActive: false,
   recPaused: false,
@@ -74,8 +91,8 @@ function loadSettings() {
   };
   try {
     const saved = JSON.parse(localStorage.getItem("ot_settings") || "{}");
-    // Migrate v1-v7 settings: force threads=1 & liveStreaming=false and PERSIST to localStorage
-    if (localStorage.getItem("ot_settings_v8") !== "1") {
+    // Migrate v1-v8 settings: force threads=1 & liveStreaming=false and PERSIST to localStorage
+    if (localStorage.getItem("ot_settings_v9") !== "1") {
       const migrated = {
         ...def,
         language: saved.language || "ja",
@@ -84,7 +101,7 @@ function loadSettings() {
         threads: 1
       };
       localStorage.setItem("ot_settings", JSON.stringify(migrated));
-      localStorage.setItem("ot_settings_v8", "1");
+      localStorage.setItem("ot_settings_v9", "1");
       return migrated;
     }
     return { ...def, ...saved };
@@ -294,10 +311,86 @@ async function dbDelete(id) {
 // =========================================================================
 // Web Worker Bridge (CrispASR WASM)
 // =========================================================================
+function fmtErr(e) {
+  return e && e.message ? e.message : String(e);
+}
+
+function updateDiag(patch = {}) {
+  const d = appState.diag;
+  if (typeof patch.workerBuild === "string") d.workerBuild = patch.workerBuild;
+  if (typeof patch.nestedWorkers === "number") d.nestedWorkers = patch.nestedWorkers;
+  if (typeof patch.heapMiB === "number") d.heapMiB = patch.heapMiB;
+  if (typeof patch.stage === "string") d.lastStage = patch.stage;
+  if (typeof patch.pcmSamples === "number") d.lastPcmSamples = patch.pcmSamples;
+  if (typeof patch.rms === "number") d.lastRms = patch.rms;
+  if (typeof patch.inferMs === "number") d.lastInferMs = patch.inferMs;
+  if (typeof patch.error === "string") d.lastError = patch.error;
+  if (Array.isArray(patch.recentLogs)) d.recentLogs = patch.recentLogs.slice(-25).map(String);
+  renderDiag();
+}
+
+function diagText() {
+  const d = appState.diag;
+  const lines = [
+    `app=${d.appBuild} worker=${d.workerBuild}`,
+    `COI=${window.crossOriginIsolated ? "ON" : "OFF"} cores=${navigator.hardwareConcurrency || "?"} mem=${navigator.deviceMemory || "?"}GB`,
+    `model=${appState.settings.modelKey} ready=${appState.modelReady} busy=${appState.modelBusy} threads=${appState.activeThreads}/${appState.settings.threads}`,
+    `nestedWorkers=${d.nestedWorkers} heapMiB=${d.heapMiB}`,
+    `stage=${d.lastStage} pcmSamples=${d.lastPcmSamples} rms=${Number(d.lastRms).toFixed(4)} inferMs=${d.lastInferMs}`,
+    `lastError=${d.lastError || "-"}`,
+    `ua=${navigator.userAgent}`,
+    "--- recent logs ---",
+    ...(d.recentLogs.length ? d.recentLogs : ["(none)"])
+  ];
+  return lines.join("\n");
+}
+
+function renderDiag() {
+  const el = $("diagLog");
+  if (el) el.textContent = diagText();
+}
+
+function rejectAllPending(err) {
+  const pending = Array.from(appState.pendingRequests.values());
+  appState.pendingRequests.clear();
+  for (const p of pending) {
+    try {
+      p.reject(err);
+    } catch {}
+  }
+}
+
+// Tear down the (possibly wedged) worker and reset all model state so the UI can recover.
+function resetWorkerState(errMsg) {
+  const w = appState.worker;
+  appState.worker = null;
+  if (w) {
+    w.onmessage = null;
+    w.onerror = null;
+    w.onmessageerror = null;
+    try {
+      w.terminate();
+    } catch {}
+  }
+  rejectAllPending(new Error(errMsg));
+  appState.modelReady = false;
+  appState.modelBusy = false;
+  appState.activeThreads = 0;
+  updateDiag({ error: errMsg });
+  syncSettingsUi();
+}
+
 function ensureWorker() {
   if (appState.worker) return appState.worker;
   const w = new Worker("./asr-worker.js");
+  const handleWorkerFailure = (errMsg) => {
+    if (appState.worker !== w) return; // stale worker (already replaced / terminated)
+    resetWorkerState(errMsg);
+    renderModelCard(errMsg);
+    showToast("エラー: " + errMsg);
+  };
   w.onmessage = (ev) => {
+    if (appState.worker !== w) return;
     const msg = ev.data || {};
     if (msg.type === "status") {
       if (!appState.modelReady) {
@@ -312,12 +405,49 @@ function ensureWorker() {
       appState.modelReady = true;
       appState.modelBusy = false;
       appState.activeThreads = msg.threads || appState.settings.threads;
+      updateDiag({
+        workerBuild: msg.workerBuild,
+        nestedWorkers: msg.nestedWorkers,
+        heapMiB: msg.heapMiB,
+        stage: "model_ready"
+      });
       renderModelCard();
       syncSettingsUi();
       showToast(`${msg.modelKey} 準備完了 (${appState.activeThreads}スレッド · ${((msg.loadMs || 0) / 1000).toFixed(1)}s)`);
       return;
     }
+    if (msg.type === "transcribeStage") {
+      updateDiag({
+        stage: msg.stage,
+        pcmSamples: msg.pcmSamples,
+        rms: msg.rms,
+        nestedWorkers: msg.nestedWorkers
+      });
+      if (msg.stage === "native_enter") {
+        appState.finalizingStageText = "ネイティブ推論中";
+        renderFinalizingLabel();
+      }
+      return;
+    }
+    if (msg.type === "diag") {
+      updateDiag({
+        workerBuild: msg.workerBuild,
+        nestedWorkers: msg.nestedWorkers,
+        heapMiB: msg.heapMiB,
+        recentLogs: msg.recentLogs
+      });
+      return;
+    }
     if (msg.type === "transcribeResult") {
+      updateDiag({
+        stage: "done",
+        pcmSamples: msg.pcmSamples,
+        rms: msg.rms,
+        inferMs: msg.inferenceMs,
+        nestedWorkers: msg.nestedWorkers,
+        heapMiB: msg.heapMiB,
+        recentLogs: msg.recentLogs
+      });
       const p = appState.pendingRequests.get(msg.reqId);
       if (p) {
         appState.pendingRequests.delete(msg.reqId);
@@ -326,6 +456,7 @@ function ensureWorker() {
       return;
     }
     if (msg.type === "error") {
+      updateDiag({ stage: "error", error: msg.message });
       if (msg.reqId && appState.pendingRequests.has(msg.reqId)) {
         const p = appState.pendingRequests.get(msg.reqId);
         appState.pendingRequests.delete(msg.reqId);
@@ -338,20 +469,48 @@ function ensureWorker() {
     }
   };
   w.onerror = (e) => {
-    appState.modelBusy = false;
-    renderModelCard("WASM Worker エラー: " + (e.message || "読み込み失敗"));
+    handleWorkerFailure("WASM Worker エラー: " + ((e && e.message) || "読み込み失敗"));
+  };
+  w.onmessageerror = () => {
+    handleWorkerFailure("WASM Worker エラー: メッセージのデシリアライズに失敗しました");
   };
   appState.worker = w;
   return w;
 }
 
-function workerTranscribe(pcmFloat32, lang) {
+function workerTranscribe(pcmFloat32, lang, timeoutMs = 90000) {
   return new Promise((resolve, reject) => {
     const w = ensureWorker();
     const reqId = ++appState.workerReqId;
-    appState.pendingRequests.set(reqId, { resolve, reject });
+    const timer = setTimeout(() => {
+      if (!appState.pendingRequests.has(reqId)) return;
+      const msg = `文字起こしが ${Math.round(timeoutMs / 1000)} 秒以内に完了しませんでした（WASM ワーカーを再起動しました）`;
+      resetWorkerState(msg);
+      updateDiag({ stage: "timeout" });
+      renderModelCard();
+      // Reload the model in a fresh worker so the app is usable again
+      if (appState.cachedModels.has(appState.settings.modelKey)) {
+        downloadAndLoadModel(appState.settings.modelKey);
+      }
+    }, timeoutMs);
+    appState.pendingRequests.set(reqId, {
+      resolve: (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      reject: (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    });
     const copy = new Float32Array(pcmFloat32);
-    w.postMessage({ type: "transcribe", reqId, pcmBuffer: copy.buffer, lang }, [copy.buffer]);
+    try {
+      w.postMessage({ type: "transcribe", reqId, pcmBuffer: copy.buffer, lang }, [copy.buffer]);
+    } catch (e) {
+      appState.pendingRequests.delete(reqId);
+      clearTimeout(timer);
+      reject(e);
+    }
   });
 }
 
@@ -749,7 +908,15 @@ function renderRecordingsList() {
         <span>${formatDateSub(item.createdAtMs)}</span>
         <span>${formatMmSs(item.durationMs)}</span>
       </div>
-      ${item.transcript ? `<div class="rec-card-preview">${escapeHtml(item.transcript)}</div>` : ""}
+      ${
+        item.status === "transcribing"
+          ? '<div class="rec-card-preview">文字起こし中...</div>'
+          : item.status === "error"
+            ? '<div class="rec-card-preview">⚠ 文字起こしに失敗しました（開いて「再変換」で再試行）</div>'
+            : item.transcript
+              ? `<div class="rec-card-preview">${escapeHtml(item.transcript)}</div>`
+              : ""
+      }
       <canvas class="speech-bar-canvas"></canvas>
     `;
 
@@ -952,6 +1119,19 @@ async function discardRecording() {
   switchView("viewHome");
 }
 
+function renderFinalizingLabel() {
+  const sec = ((performance.now() - appState.finalizingStartMs) / 1000).toFixed(1);
+  const th = appState.activeThreads || appState.settings.threads;
+  const stage = appState.finalizingStageText ? ` · ${appState.finalizingStageText}` : "";
+  $("finalizingLabel").textContent =
+    `WASM 文字起こし中 (${th}スレッド · 音声${appState.finalizingAudioSec}s · ${sec}s${stage})`;
+}
+
+async function refreshRecordings() {
+  appState.recordings = await dbGetAll();
+  renderRecordingsList();
+}
+
 async function stopAndSaveRecording() {
   if (!appState.recActive) return;
   await cleanupAudioCapture();
@@ -964,41 +1144,60 @@ async function stopAndSaveRecording() {
     return;
   }
 
-  const inferStart = performance.now();
-  const audioSec = (pcm.length / TARGET_SR).toFixed(1);
-  const updateFinalizingLabel = () => {
-    const sec = ((performance.now() - inferStart) / 1000).toFixed(1);
-    const th = appState.activeThreads || appState.settings.threads;
-    $("finalizingLabel").textContent = `WASM 文字起こし中 (${th}スレッド · 音声${audioSec}s · ${sec}s)`;
+  // 1) Persist the recording BEFORE inference so audio is never lost (crash / timeout / cancel)
+  const item = {
+    id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+    title: appState.recTitle,
+    createdAtMs: appState.recStartMs,
+    durationMs: Math.round((pcm.length / TARGET_SR) * 1000),
+    wavBlob: encodeWavBlob(pcm),
+    transcript: "",
+    segments: [],
+    vadSpans: computeSpeechSpans(pcm),
+    modelKey: appState.settings.modelKey,
+    inferenceMs: 0,
+    status: "transcribing"
   };
-  updateFinalizingLabel();
+  try {
+    await dbPut(item);
+    await refreshRecordings();
+  } catch (e) {
+    showToast("録音の保存に失敗しました: " + fmtErr(e));
+  }
+
+  appState.finalizingStartMs = performance.now();
+  appState.finalizingAudioSec = (pcm.length / TARGET_SR).toFixed(1);
+  appState.finalizingStageText = "";
+  renderFinalizingLabel();
   clearInterval(appState.finalizingTimerId);
-  appState.finalizingTimerId = setInterval(updateFinalizingLabel, 200);
+  appState.finalizingTimerId = setInterval(renderFinalizingLabel, 200);
   $("finalizingOverlay").classList.remove("hidden");
   $("pauseBtn").disabled = true;
   $("stopBtn").disabled = true;
 
   try {
-    const res = await workerTranscribe(pcm, appState.settings.language);
-    const wavBlob = encodeWavBlob(pcm);
-    const item = {
-      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-      title: appState.recTitle,
-      createdAtMs: appState.recStartMs,
-      durationMs: Math.round((pcm.length / TARGET_SR) * 1000),
-      wavBlob,
-      transcript: res.text || appState.streamPartial || "",
-      segments: res.segments || [],
-      vadSpans: computeSpeechSpans(pcm),
-      modelKey: appState.settings.modelKey,
-      inferenceMs: res.inferenceMs || 0
-    };
+    const audioSec = pcm.length / TARGET_SR;
+    const timeoutMs = Math.max(90000, Math.round(30000 + audioSec * 4000));
+    const res = await workerTranscribe(pcm, appState.settings.language, timeoutMs);
+    // 2) Update the same item with the transcript
+    item.transcript = res.text || appState.streamPartial || "";
+    item.segments = res.segments || [];
+    item.inferenceMs = res.inferenceMs || 0;
+    item.status = "done";
+    delete item.errorMessage;
     await dbPut(item);
-    appState.recordings = await dbGetAll();
-    renderRecordingsList();
+    await refreshRecordings();
     openDetail(item.id);
   } catch (err) {
-    showToast("文字起こしエラー: " + err.message);
+    // 3) Keep the WAV; mark as error so the user can retry with 再変換
+    const message = fmtErr(err);
+    item.status = "error";
+    item.errorMessage = message;
+    try {
+      await dbPut(item);
+      await refreshRecordings();
+    } catch {}
+    showToast("文字起こしエラー: " + message + "（録音は保存済み・再変換で再試行できます）");
     switchView("viewHome");
   } finally {
     clearInterval(appState.finalizingTimerId);
@@ -1059,7 +1258,13 @@ function openDetail(id) {
   if (!item) return;
   appState.detailId = id;
   $("detailTitle").textContent = item.title;
-  $("detailTranscript").textContent = item.transcript || "音声が検出されませんでした";
+  $("detailTranscript").textContent =
+    item.transcript ||
+    (item.status === "transcribing"
+      ? "文字起こし中..."
+      : item.status === "error"
+        ? `文字起こしに失敗しました: ${item.errorMessage || "不明なエラー"}\n録音は保存されています。「再変換」で再試行できます。`
+        : "音声が検出されませんでした");
   $("detailDurTime").textContent = formatMmSs(item.durationMs);
   $("detailCurTime").textContent = "00:00";
   $("detailSeek").value = 0;
@@ -1168,23 +1373,15 @@ function syncSettingsUi() {
   if (diag) {
     const coi = window.crossOriginIsolated ? "ON" : "OFF";
     const th = appState.activeThreads ? `${appState.activeThreads}スレッド稼働中` : "未読込";
-    diag.textContent = `オフライン文字起こし PWA (v8) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
+    diag.textContent = `オフライン文字起こし PWA (${APP_BUILD}) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
   }
+  renderDiag();
 }
 
 $("cancelInferBtn").addEventListener("click", () => {
   clearInterval(appState.finalizingTimerId);
-  if (appState.worker) {
-    appState.worker.terminate();
-    appState.worker = null;
-  }
-  for (const [, p] of appState.pendingRequests) {
-    p.reject(new Error("キャンセルしました"));
-  }
-  appState.pendingRequests.clear();
-  appState.modelReady = false;
-  appState.modelBusy = false;
-  appState.activeThreads = 0;
+  resetWorkerState("キャンセルしました");
+  updateDiag({ stage: "cancelled" });
   $("finalizingOverlay").classList.add("hidden");
   $("pauseBtn").disabled = false;
   $("stopBtn").disabled = false;
@@ -1290,12 +1487,22 @@ $("detailRetranscribeBtn").addEventListener("click", async () => {
     item.segments = res.segments || [];
     item.inferenceMs = res.inferenceMs || 0;
     item.modelKey = appState.settings.modelKey;
+    item.status = "done";
+    delete item.errorMessage;
     await dbPut(item);
     appState.recordings = await dbGetAll();
     openDetail(item.id);
     showToast(`再変換完了 (${(item.inferenceMs / 1000).toFixed(2)}s)`);
   } catch (e) {
-    showToast("再変換失敗: " + e.message);
+    item.status = "error";
+    item.errorMessage = fmtErr(e);
+    try {
+      await dbPut(item);
+      appState.recordings = await dbGetAll();
+      renderRecordingsList();
+      if (appState.detailId === item.id) openDetail(item.id);
+    } catch {}
+    showToast("再変換失敗: " + fmtErr(e));
   }
 });
 
@@ -1310,7 +1517,14 @@ $("detailDeleteBtn").addEventListener("click", async () => {
   renderRecordingsList();
 });
 
+$("copyDiagBtn").addEventListener("click", () => copyText(diagText()));
+
 $("settingsBtn").addEventListener("click", () => {
+  if (appState.worker) {
+    try {
+      appState.worker.postMessage({ type: "getDiag" });
+    } catch {}
+  }
   syncSettingsUi();
   renderSettingsModels();
   $("settingsBackdrop").classList.remove("hidden");
@@ -1353,6 +1567,14 @@ $("liveToggle").addEventListener("change", (e) => {
   renderModelCard();
 
   appState.recordings = await dbGetAll().catch(() => []);
+  // A previous session may have died mid-inference: surface those recordings as retryable
+  for (const r of appState.recordings) {
+    if (r.status === "transcribing") {
+      r.status = "error";
+      r.errorMessage = "前回の文字起こしが中断されました";
+      await dbPut(r).catch(() => {});
+    }
+  }
   await refreshCachedModelSet();
   renderRecordingsList();
 

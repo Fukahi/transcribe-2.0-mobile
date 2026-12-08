@@ -10,6 +10,35 @@ if (self.name === "em-pthread") {
   let loadedModelKey = null;
   let activeThreads = 1;
   let recentLogs = [];
+  const WORKER_BUILD = "v9";
+  let nestedWorkersSpawned = 0;
+
+  // Diagnostics: count nested Workers (Emscripten pthreads) created from this worker.
+  // CrispASR v0.8.57 can spawn hidden pthreads (mel extractor, ggml CPU fallback) that
+  // deadlock browser workers, so we surface this number in every diagnostic message.
+  if (typeof self.Worker === "function") {
+    try {
+      const NativeWorker = self.Worker;
+      class CountingWorker extends NativeWorker {
+        constructor(...args) {
+          super(...args);
+          nestedWorkersSpawned++;
+        }
+      }
+      self.Worker = CountingWorker;
+    } catch (e) {
+      // Instrumentation is best-effort only
+    }
+  }
+
+  function heapMiB() {
+    try {
+      const h = wasmModule && wasmModule.HEAPU8;
+      return h ? Math.round(h.byteLength / 1048576) : 0;
+    } catch {
+      return 0;
+    }
+  }
 
   function post(type, payload = {}) {
     self.postMessage({ type, ...payload });
@@ -29,6 +58,8 @@ if (self.name === "em-pthread") {
     importScripts(wasmBase + "libwhisper.js");
     wasmModule = await whisper_factory({
       locateFile: (file) => wasmBase + file,
+      // Belt and braces with the libwhisper.js patch: force serial mel extraction
+      ENV: { CRISPASR_MEL_SERIAL: "1" },
       print: (txt) => pushLog(txt),
       printErr: (txt) => {
         pushLog(txt);
@@ -43,7 +74,14 @@ if (self.name === "em-pthread") {
   async function openModel(modelKey, fileName, bytesBuffer, nThreads) {
     const mod = await initWasm();
     if (loadedModelKey === modelKey && activeThreads === nThreads) {
-      post("modelReady", { modelKey, threads: activeThreads, loadMs: 0 });
+      post("modelReady", {
+        modelKey,
+        loadMs: 0,
+        threads: activeThreads,
+        workerBuild: WORKER_BUILD,
+        nestedWorkers: nestedWorkersSpawned,
+        heapMiB: heapMiB()
+      });
       return;
     }
 
@@ -81,8 +119,24 @@ if (self.name === "em-pthread") {
 
     post("status", { message: `モデルを初期化中 (${threads}スレッド)...` });
     const t0 = performance.now();
-    const ok = mod.asrOpen("/models/" + fileName, "cohere_v2", threads);
+    // Release a previously opened model before opening another one
+    if (loadedModelKey && typeof mod.asrClose === "function") {
+      try {
+        mod.asrClose();
+      } catch {}
+      loadedModelKey = null;
+    }
+    // use_gpu:false avoids ggml's CPU-fallback second backend (which spawns 3 more pthreads)
+    const ok =
+      typeof mod.asrOpenWithOptions === "function"
+        ? mod.asrOpenWithOptions("/models/" + fileName, "cohere_v2", { n_threads: threads, use_gpu: false })
+        : mod.asrOpen("/models/" + fileName, "cohere_v2", threads);
     const loadMs = Math.round(performance.now() - t0);
+
+    // Weights now live in the WASM heap; free the MEMFS copy of the GGUF (~270 MiB) right away
+    try {
+      mod.FS_unlink("/models/" + fileName);
+    } catch {}
 
     if (!ok) {
       throw new Error("モデルの読み込みに失敗しました (cohere_v2): " + recentLogs.slice(-3).join(" | "));
@@ -90,7 +144,14 @@ if (self.name === "em-pthread") {
 
     loadedModelKey = modelKey;
     activeThreads = threads;
-    post("modelReady", { modelKey, loadMs, threads });
+    post("modelReady", {
+      modelKey,
+      loadMs,
+      threads,
+      workerBuild: WORKER_BUILD,
+      nestedWorkers: nestedWorkersSpawned,
+      heapMiB: heapMiB()
+    });
   }
 
   function normalizeText(segments) {
@@ -115,6 +176,18 @@ if (self.name === "em-pthread") {
         }
         const pcm = new Float32Array(msg.pcmBuffer);
         const lang = msg.lang && msg.lang !== "auto" ? msg.lang : "";
+        const pcmSamples = pcm.length;
+        let sq = 0;
+        for (let i = 0; i < pcmSamples; i++) sq += pcm[i] * pcm[i];
+        const rms = pcmSamples > 0 ? Math.sqrt(sq / pcmSamples) : 0;
+        const nestedBefore = nestedWorkersSpawned;
+        post("transcribeStage", {
+          reqId: msg.reqId,
+          stage: "native_enter",
+          pcmSamples,
+          rms,
+          nestedWorkers: nestedBefore
+        });
         const t0 = performance.now();
         const rawSegments = wasmModule.asrTranscribe(pcm, lang);
         const inferenceMs = Math.round(performance.now() - t0);
@@ -138,7 +211,25 @@ if (self.name === "em-pthread") {
           segments,
           inferenceMs,
           threads: activeThreads,
-          durationMs: Math.round((pcm.length / 16000) * 1000)
+          durationMs: Math.round((pcm.length / 16000) * 1000),
+          pcmSamples,
+          rms,
+          nestedWorkers: nestedWorkersSpawned,
+          nestedDelta: nestedWorkersSpawned - nestedBefore,
+          heapMiB: heapMiB(),
+          recentLogs: recentLogs.slice(-6)
+        });
+        return;
+      }
+
+      if (msg.type === "getDiag") {
+        post("diag", {
+          workerBuild: WORKER_BUILD,
+          activeThreads,
+          loadedModelKey,
+          nestedWorkers: nestedWorkersSpawned,
+          heapMiB: heapMiB(),
+          recentLogs: recentLogs.slice()
         });
         return;
       }

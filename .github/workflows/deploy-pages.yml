@@ -47,17 +47,21 @@ jobs:
           # 2. Point pthreadMainJs to locateFile("libwhisper.js") so nested workers inside
           #    asr-worker.js spawn libwhisper.js instead of recursively spawning asr-worker.js
           # 3. Expose Module.prewarmPthreads(n) so PTHREAD_POOL_SIZE=0 never deadlocks on pthread_join
+          # 4. Seed Emscripten's private ENV with CRISPASR_MEL_SERIAL=1 (before runtime init) so
+          #    cohere_v2 compute_mel never spawns hardwareConcurrency-many hidden pthreads
           python3 -c '
           p = "pwa/wasm/libwhisper.js"
           src = open(p).read()
           n1 = "HEAPU8=new Uint8Array(b);"
           n2 = "var pthreadMainJs=_scriptName;"
           n3 = ";return Module}})();"
-          assert src.count(n1) == 1 and src.count(n2) == 1 and src.count(n3) == 1
+          n4 = "var ENV={};"
+          assert src.count(n1) == 1 and src.count(n2) == 1 and src.count(n3) == 1 and src.count(n4) == 1
           src = src.replace(n1, "HEAPU8=new Uint8Array(b);Module[\"HEAPU8\"]=HEAPU8;", 1)
           src = src.replace(n2, "var pthreadMainJs=locateFile(\"libwhisper.js\");", 1)
           patch = ";Module[\"prewarmPthreads\"]=async(n)=>{const spawned=[];const jobs=[];while(PThread.unusedWorkers.length<n){const w=PThread.allocateUnusedWorker();spawned.push(w);jobs.push(PThread.loadWasmModuleToWorker(w))}try{await Promise.all(jobs);return PThread.unusedWorkers.length}catch(e){for(const w of spawned){const idx=PThread.unusedWorkers.indexOf(w);if(idx>=0)PThread.unusedWorkers.splice(idx,1);try{w.terminate()}catch{}}throw e}};return Module}})();"
           src = src.replace(n3, patch, 1)
+          src = src.replace(n4, "var ENV=Object.assign({\"CRISPASR_MEL_SERIAL\":\"1\"},Module[\"ENV\"]||{});", 1)
           open(p, "w").write(src)
           '
           ls -lh pwa/wasm/
