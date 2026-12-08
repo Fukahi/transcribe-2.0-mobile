@@ -29,7 +29,7 @@ Issues and pull requests are welcome, in Japanese or English.
 - JDK 17 以上
 - Android SDK（Platform 35 / Build-Tools 35.0.0）
 - Android NDK `27.2.12479018` と CMake `3.22.1`
-- arm64-v8a の実機（エミュレータの x86_64 はビルド対象外です）
+- 動作確認用の arm64-v8a 端末（実機、または Apple Silicon Mac 上の arm64 エミュレータ。x86_64 向けにはビルドしていません）
 
 ```bash
 mkdir -p third_party
