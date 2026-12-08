@@ -67,16 +67,16 @@ data class ActiveRecordingState(
     val partialText: String = ""
 )
 
-enum class ImportStage(val label: String) {
-    DECODING("音声をデコード中..."),
-    LOADING_MODEL("モデルを読み込み中..."),
-    TRANSCRIBING("文字起こし中...")
+enum class ImportStage {
+    DECODING,
+    LOADING_MODEL,
+    TRANSCRIBING
 }
 
 data class ImportProgress(
     val fileName: String,
     val stage: ImportStage,
-    /** Overrides [ImportStage.label], e.g. "文字起こし中 (2/7)...". */
+    /** Overrides the stage label, e.g. "Transcribing (2/7)..." / "文字起こし中 (2/7)...". */
     val detail: String? = null,
     /** Determinate progress 0..1, or null for an indeterminate bar. */
     val fraction: Float? = null
@@ -169,6 +169,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var isStartingRecording = false
 
     private val _uiState = MutableStateFlow(MainUiState())
+    /** Strings for the currently selected display language (user-facing messages). */
+    private val str: AppStrings get() = stringsFor(_uiState.value.settings.uiLanguage)
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
     val playbackState: StateFlow<PlaybackState> = playerController.state
 
@@ -250,23 +252,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // Cryptographically verify cached models before passing to native ggml
                 if (!modelManager.verifyVadIntegrity()) {
                     runCatching { modelManager.vadFile().delete() }
-                    return@withContext false to "VAD モデルの整合性検証に失敗しました。再ダウンロードしてください"
+                    return@withContext false to str.vadVerifyFail
                 }
                 if (!modelManager.verifyModelIntegrity(quant)) {
                     modelManager.deleteModel(quant)
-                    return@withContext false to "モデルの SHA-256 検証に失敗しました。再ダウンロードしてください"
+                    return@withContext false to str.modelShaFail
                 }
 
                 val vadOk = TranscribeBridge.nativeInitVad(modelManager.vadFile().absolutePath)
                 if (!vadOk) {
-                    return@withContext false to "VAD モデルの読み込みに失敗しました"
+                    return@withContext false to str.vadLoadFail
                 }
                 val asrOk = TranscribeBridge.nativeInitModel(
                     modelManager.modelFile(quant).absolutePath,
                     threads
                 )
                 if (!asrOk) {
-                    return@withContext false to "音声モデルの読み込みに失敗しました"
+                    return@withContext false to str.asrLoadFail
                 }
                 true to null
             }
@@ -329,7 +331,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startRecording() {
         if (isStartingRecording) return
         if (_uiState.value.retranscribingId != null) {
-            _uiState.update { it.copy(statusMessage = "再文字起こし中は録音を開始できません") }
+            _uiState.update { it.copy(statusMessage = str.busyRetranscribing) }
             return
         }
         isStartingRecording = true
@@ -343,17 +345,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startRecordingInternal() {
         if (_uiState.value.screen is AppScreen.Recording || _uiState.value.activeRecording.isFinalizing) return
         if (_uiState.value.importing != null) {
-            _uiState.update { it.copy(statusMessage = "音声インポート中は録音を開始できません") }
+            _uiState.update { it.copy(statusMessage = str.busyImporting) }
             return
         }
         if (!_uiState.value.modelReady) {
             val quant = _uiState.value.settings.selectedQuant
             if (!modelManager.isModelDownloaded(quant)) {
                 downloadSelectedModel(quant)
-                _uiState.update { it.copy(statusMessage = "まずモデルをダウンロードしてください") }
+                _uiState.update { it.copy(statusMessage = str.downloadModelFirst) }
             } else {
                 loadNativeModels(quant, _uiState.value.settings.threads)
-                _uiState.update { it.copy(statusMessage = "モデルを検証・読み込み中です...") }
+                _uiState.update { it.copy(statusMessage = str.modelLoadingWait) }
             }
             return
         }
@@ -368,7 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val now = System.currentTimeMillis()
-        val title = TimeFormatters.defaultTitle(now)
+        val title = TimeFormatters.defaultTitle(now, _uiState.value.settings.uiLanguage)
         val started = captureController.start(
             onAmplitude = { amp ->
                 if (recordingGeneration.get() != gen) return@start
@@ -386,7 +388,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onLimitReached = {
                 viewModelScope.launch {
                     if (recordingGeneration.get() == gen) {
-                        _uiState.update { it.copy(statusMessage = "最大録音時間（60分）に達したため保存します") }
+                        _uiState.update { it.copy(statusMessage = str.maxRecordingReached) }
                         stopAndSaveRecording()
                     }
                 }
@@ -394,7 +396,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onCaptureError = {
                 viewModelScope.launch {
                     if (recordingGeneration.get() == gen) {
-                        _uiState.update { it.copy(statusMessage = "マイク入力が中断されました") }
+                        _uiState.update { it.copy(statusMessage = str.micInterrupted) }
                         stopAndSaveRecording()
                     }
                 }
@@ -403,7 +405,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         if (!started) {
             recordingGeneration.incrementAndGet()
-            _uiState.update { it.copy(statusMessage = "マイクの初期化に失敗しました") }
+            _uiState.update { it.copy(statusMessage = str.micInitFailed) }
             return
         }
 
@@ -411,7 +413,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 screen = AppScreen.Recording,
-                statusMessage = if (!serviceStarted) "バックグラウンド録音通知を開始できませんでした（画面オンで継続）" else null,
+                statusMessage = if (!serviceStarted) str.bgNotificationFailed else null,
                 activeRecording = ActiveRecordingState(
                     title = title,
                     startedAtMs = now,
@@ -478,7 +480,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     screen = AppScreen.Home,
                     activeRecording = ActiveRecordingState(),
-                    statusMessage = "録音が短すぎるため破棄しました"
+                    statusMessage = str.recordingTooShort
                 )
             }
             return
@@ -510,7 +512,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         activeRecording = ActiveRecordingState(),
                         screen = AppScreen.Home,
-                        statusMessage = "録音の保存に失敗しました: ${wavResult.exceptionOrNull()?.message ?: "WAV 書き込みエラー"}"
+                        statusMessage = str.recordingSaveFailed(wavResult.exceptionOrNull()?.message ?: str.wavWriteError)
                     )
                 }
                 return@launch
@@ -519,7 +521,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Register immediately (live text as provisional transcript) so a later failure never loses it.
             val provisional = RecordingItem(
                 id = id,
-                title = active.title.ifBlank { TimeFormatters.defaultTitle(createdAt) },
+                title = active.title.ifBlank { TimeFormatters.defaultTitle(createdAt, _uiState.value.settings.uiLanguage) },
                 createdAtMs = createdAt,
                 durationMs = durationMs,
                 wavPath = wavFile.absolutePath,
@@ -564,11 +566,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val message = when {
                 !persisted && !provisionalPersisted ->
-                    "録音データの一覧保存に失敗しました（空き容量を確認してください）。録音は端末内に保持されています"
+                    str.listSaveFailedKept
                 !asr.ok && finalItem.transcript.isBlank() ->
-                    "文字起こしに失敗しましたが録音は保存されました。詳細画面の「再変換」で再試行できます"
+                    str.transcribeFailedSaved
                 !asr.ok ->
-                    "最終文字起こしに失敗したため、リアルタイム結果を保存しました。「再変換」で再試行できます"
+                    str.liveResultSaved
                 else -> null
             }
             _uiState.update {
@@ -674,7 +676,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun chunkLabel(done: Int, total: Int): String =
-        if (total <= 1) ImportStage.TRANSCRIBING.label else "文字起こし中 (${minOf(done + 1, total)}/$total)..."
+        if (total <= 1) str.stageTranscribing else str.stageTranscribingN(minOf(done + 1, total), total)
 
     // ------------------------------------------------------------------------------------
     // Offline audio file import (file picker / ACTION_SEND / ACTION_VIEW)
@@ -685,13 +687,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val reject: (String) -> Unit = { msg -> _uiState.update { it.copy(statusMessage = msg) } }
         when {
             uri.scheme != ContentResolver.SCHEME_CONTENT ->
-                return reject("このファイルは取り込めません（content:// の音声のみ対応）")
+                return reject(str.importRejectNotContent)
             st.screen is AppScreen.Recording || st.activeRecording.isFinalizing ->
-                return reject("録音中は音声ファイルをインポートできません")
+                return reject(str.importRejectRecording)
             st.importing != null || importJob?.isActive == true ->
-                return reject("別の音声ファイルをインポート中です")
+                return reject(str.importRejectAnother)
             st.retranscribingId != null ->
-                return reject("再文字起こしの完了後にインポートしてください")
+                return reject(str.importRejectRetranscribing)
         }
 
         playerController.stop()
@@ -699,7 +701,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 importing = ImportProgress(
                     fileName = uri.lastPathSegment?.substringAfterLast('/')?.take(AudioFileDecoder.MAX_TITLE_CHARS)
-                        ?: "音声ファイル",
+                        ?: str.importDefaultName,
                     stage = ImportStage.DECODING
                 )
             )
@@ -751,7 +753,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (res.totalSamples < WavUtil.SAMPLE_RATE / 5) {
                     runCatching { file.delete() }
-                    throw AudioDecodeException("音声が短すぎます（0.2秒未満）")
+                    throw AudioDecodeException(str.audioTooShort)
                 }
                 res
             }
@@ -776,7 +778,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             itemRegistered = true
             _uiState.update { it.copy(recordings = withProvisional) }
             if (!persisted) {
-                _uiState.update { it.copy(statusMessage = "一覧の保存に失敗しました（空き容量を確認してください）") }
+                _uiState.update { it.copy(statusMessage = str.listSaveFailed) }
             }
 
             // 2) Make sure the ASR model is loaded (auto-load from disk if cached).
@@ -793,7 +795,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         importing = null,
                         screen = AppScreen.Detail(id),
-                        statusMessage = "インポートしました。モデルの準備後、「再変換」で文字起こしできます"
+                        statusMessage = str.importedNeedModel
                     )
                 }
                 return
@@ -834,10 +836,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     importing = null,
                     screen = AppScreen.Detail(id),
                     statusMessage = when {
-                        !asr.ok -> "文字起こしに失敗しましたが音声は保存されました。「再変換」で再試行できます"
-                        !saved -> "文字起こし結果の保存に失敗しました"
-                        asr.failedChunks > 0 -> "一部の区間の文字起こしに失敗しました。「再変換」で再試行できます"
-                        else -> "インポート完了 (${asr.inferenceMs} ms)"
+                        !asr.ok -> str.importTranscribeFailed
+                        !saved -> str.importResultSaveFailed
+                        asr.failedChunks > 0 -> str.importPartialFailed
+                        else -> str.importDone(asr.inferenceMs)
                     }
                 )
             }
@@ -870,9 +872,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     importing = null,
                     statusMessage = when {
-                        keptPartial -> "インポートを中止しました（音声と完了済みの文字起こし ${partial?.chunksOk}/${partial?.totalChunks} 区間を保存しました。「再変換」で全体を文字起こしできます）"
-                        itemRegistered -> "インポートを中止しました（音声は保存済み。「再変換」で文字起こしできます）"
-                        else -> "インポートを中止しました"
+                        keptPartial -> str.importCancelledPartial(partial?.chunksOk ?: 0, partial?.totalChunks ?: 0)
+                        itemRegistered -> str.importCancelledAudioSaved
+                        else -> str.importCancelled
                     }
                 )
             }
@@ -882,8 +884,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!itemRegistered) runCatching { wavFile?.delete() }
             val msg = when (e) {
                 is AudioDecodeException -> e.message
-                is OutOfMemoryError -> "メモリ不足のためインポートできませんでした"
-                else -> "インポートに失敗しました: ${e.message ?: e.javaClass.simpleName}"
+                is OutOfMemoryError -> str.outOfMemoryImport
+                else -> str.importFailed(e.message ?: e.javaClass.simpleName)
             }
             _uiState.update { it.copy(importing = null, statusMessage = msg) }
         }
@@ -900,7 +902,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (saved) {
                 _uiState.update { it.copy(recordings = updated) }
             } else {
-                _uiState.update { it.copy(statusMessage = "タイトルの保存に失敗しました") }
+                _uiState.update { it.copy(statusMessage = str.titleSaveFailed) }
             }
         }
     }
@@ -925,7 +927,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(recordings = updated, screen = nextScreen)
                 }
             } else {
-                _uiState.update { it.copy(statusMessage = "録音の完全削除に失敗しました") }
+                _uiState.update { it.copy(statusMessage = str.deleteFailed) }
             }
         }
     }
@@ -933,16 +935,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun retranscribeRecording(id: String) {
         if (_uiState.value.retranscribingId != null) return
         if (_uiState.value.importing != null) {
-            _uiState.update { it.copy(statusMessage = "インポート処理の完了後に再変換できます") }
+            _uiState.update { it.copy(statusMessage = str.retranscribeAfterImport) }
             return
         }
         if (!_uiState.value.modelReady) {
             val quant = _uiState.value.settings.selectedQuant
             if (modelManager.isModelDownloaded(quant) && !_uiState.value.modelLoading) {
                 loadNativeModels(quant, _uiState.value.settings.threads)
-                _uiState.update { it.copy(statusMessage = "モデルを読み込み中です。完了後にもう一度お試しください") }
+                _uiState.update { it.copy(statusMessage = str.modelLoadingTryAgain) }
             } else {
-                _uiState.update { it.copy(statusMessage = "先に文字起こしモデルを準備してください") }
+                _uiState.update { it.copy(statusMessage = str.prepareModelFirst) }
             }
             return
         }
@@ -959,7 +961,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     try {
                         val asr = transcribeWavChunked(safeFile, settings, acc) { done, total ->
                             _uiState.update {
-                                it.copy(retranscribeProgress = if (total > 1) "再変換 (${minOf(done + 1, total)}/$total)" else null)
+                                it.copy(retranscribeProgress = if (total > 1) str.retranscribeProgress(minOf(done + 1, total), total) else null)
                             }
                         }
                         if (!asr.ok) return@withContext null
@@ -993,9 +995,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         retranscribingId = null,
                         retranscribeProgress = null,
                         statusMessage = if (saved) {
-                            if (acc.chunksFailed > 0) "一部の区間の再文字起こしに失敗しました (${updatedItem.inferenceMs} ms)"
-                            else "再文字起こし完了 (${updatedItem.inferenceMs} ms)"
-                        } else "再文字起こし結果の保存に失敗しました"
+                            if (acc.chunksFailed > 0) str.retranscribePartialFailed(updatedItem.inferenceMs)
+                            else str.retranscribeDone(updatedItem.inferenceMs)
+                        } else str.retranscribeSaveFailed
                     )
                 }
             } else {
@@ -1003,7 +1005,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         retranscribingId = null,
                         retranscribeProgress = null,
-                        statusMessage = "再文字起こしに失敗しました"
+                        statusMessage = str.retranscribeFailed
                     )
                 }
             }

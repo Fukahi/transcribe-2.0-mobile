@@ -103,6 +103,7 @@ fun HomeScreen(
     onOpenRecording: (String) -> Unit,
     onTogglePlay: (RecordingItem) -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val filtered = remember(state.recordings, state.searchQuery) {
         val q = state.searchQuery.trim()
         if (q.isEmpty()) state.recordings
@@ -179,13 +180,13 @@ fun HomeScreen(
                                 StudioEmblem(tileSize = 56.dp)
                                 Spacer(Modifier.height(16.dp))
                                 Text(
-                                    text = if (state.searchQuery.isBlank()) "まだ録音がありません" else "一致する録音がありません",
+                                    text = if (state.searchQuery.isBlank()) strings.emptyNoRecordings else strings.emptyNoMatch,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = TextSecondary
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "下の「録音を開始」から完全オフラインで録音・文字起こしできます",
+                                    text = strings.emptyHint,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextMuted
                                 )
@@ -248,6 +249,7 @@ fun HomeScreen(
 
 @Composable
 private fun SplashLoadingOverlay(downloadProgress: Float?) {
+    val strings = LocalAppStrings.current
     val transition = rememberInfiniteTransition(label = "splash_loader")
     val angle by transition.animateFloat(
         initialValue = 0f,
@@ -348,7 +350,7 @@ private fun SplashLoadingOverlay(downloadProgress: Float?) {
 
             Spacer(Modifier.height(24.dp))
             Text(
-                text = if (downloadProgress != null) "モデルをダウンロード中..." else "モデルを読み込み中...",
+                text = if (downloadProgress != null) strings.splashDownloading else strings.splashLoading,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     fontSize = 13.sp,
                     letterSpacing = 0.4.sp
@@ -382,6 +384,7 @@ private fun StudioHeader(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically
@@ -389,7 +392,7 @@ private fun StudioHeader(
         StudioEmblem(tileSize = 42.dp)
         Spacer(Modifier.width(12.dp))
         Text(
-            text = "オフライン文字起こし",
+            text = strings.appTitle,
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -406,7 +409,7 @@ private fun StudioHeader(
         ) {
             Icon(
                 imageVector = Icons.Rounded.FileUpload,
-                contentDescription = "音声ファイルをインポート",
+                contentDescription = strings.importAudio,
                 tint = if (importEnabled) AccentEmerald else TextMuted,
                 modifier = Modifier.size(22.dp)
             )
@@ -423,7 +426,7 @@ private fun StudioHeader(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Settings,
-                contentDescription = "設定",
+                contentDescription = strings.settingsLabel,
                 tint = TextSecondary,
                 modifier = Modifier.size(22.dp)
             )
@@ -437,6 +440,7 @@ private fun StudioSearchBar(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = modifier
             .height(50.dp)
@@ -448,7 +452,7 @@ private fun StudioSearchBar(
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
-            contentDescription = "検索",
+            contentDescription = strings.searchIcon,
             tint = TextMuted,
             modifier = Modifier.size(20.dp)
         )
@@ -456,7 +460,7 @@ private fun StudioSearchBar(
         Box(modifier = Modifier.weight(1f)) {
             if (query.isEmpty()) {
                 Text(
-                    text = "録音・文字起こしを検索",
+                    text = strings.searchPlaceholder,
                     color = TextMuted,
                     fontSize = 15.sp
                 )
@@ -477,7 +481,7 @@ private fun StudioSearchBar(
             IconButton(onClick = { onQueryChange("") }) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "クリア",
+                    contentDescription = strings.searchClear,
                     tint = TextSecondary,
                     modifier = Modifier.size(20.dp)
                 )
@@ -491,6 +495,7 @@ private fun ImportProgressCard(
     progress: ImportProgress,
     onCancel: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -517,7 +522,7 @@ private fun ImportProgressCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = progress.detail ?: progress.stage.label,
+                        text = progress.detail ?: strings.stageLabel(progress.stage),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -525,7 +530,7 @@ private fun ImportProgressCard(
                 IconButton(onClick = onCancel) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "インポートを中止",
+                        contentDescription = strings.importCancel,
                         tint = TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -560,6 +565,7 @@ private fun ModelStatusCard(
     state: MainUiState,
     onDownload: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val prog = state.downloadProgress
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -573,7 +579,7 @@ private fun ModelStatusCard(
         ) {
             if (prog.active) {
                 Text(
-                    text = "モデルをダウンロード中...",
+                    text = strings.downloadingModel,
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
@@ -591,7 +597,7 @@ private fun ModelStatusCard(
                 )
             } else if (state.modelLoading) {
                 Text(
-                    text = "モデルをメモリに読み込み中...",
+                    text = strings.loadingModelToMemory,
                     style = MaterialTheme.typography.titleMedium
                 )
                 LinearProgressIndicator(
@@ -604,11 +610,11 @@ private fun ModelStatusCard(
                 )
             } else {
                 Text(
-                    text = "オフライン音声モデルを準備",
+                    text = strings.modelSetupTitle,
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = "Cohere Transcribe 2.0 Nano (${state.settings.selectedQuant.sizeLabel}) と Silero VAD を端末に保存すると、以降ずっとオフラインで文字起こしできます。",
+                    text = strings.modelSetupDesc(state.settings.selectedQuant.sizeLabel),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (prog.error != null) {
@@ -632,7 +638,7 @@ private fun ModelStatusCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("ダウンロード (${state.settings.selectedQuant.sizeLabel})", fontWeight = FontWeight.SemiBold)
+                    Text(strings.downloadButton(state.settings.selectedQuant.sizeLabel), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -647,6 +653,7 @@ private fun RecordingCard(
     onClick: () -> Unit,
     onTogglePlay: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     val shape = RoundedCornerShape(18.dp)
 
     Row(
@@ -683,7 +690,7 @@ private fun RecordingCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${TimeFormatters.dateSubtitle(item.createdAtMs)} · ${TimeFormatters.durationMmSs(item.durationMs)}",
+                        text = "${TimeFormatters.dateSubtitle(item.createdAtMs, strings.code)} · ${TimeFormatters.durationMmSs(item.durationMs)}",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                         color = TextMuted
                     )
@@ -699,7 +706,7 @@ private fun RecordingCard(
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "一時停止" else "再生",
+                        contentDescription = if (isPlaying) strings.pause else strings.play,
                         tint = if (isPlaying) AccentAmber else AccentEmerald,
                         modifier = Modifier.size(24.dp)
                     )
@@ -737,6 +744,7 @@ private fun RecordPillButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val strings = LocalAppStrings.current
     Row(
         modifier = Modifier
             .height(58.dp)
@@ -762,7 +770,7 @@ private fun RecordPillButton(
         }
         Spacer(Modifier.width(12.dp))
         Text(
-            text = "録音を開始",
+            text = strings.startRecording,
             color = if (enabled) BgCanvas else TextMuted,
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,

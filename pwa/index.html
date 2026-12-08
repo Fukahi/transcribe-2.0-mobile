@@ -16,7 +16,7 @@
 </head>
 <body>
   <div id="app">
-    <div id="bootSplash" class="boot-splash" aria-label="読み込み中">
+    <div id="bootSplash" class="boot-splash" aria-label="読み込み中" data-i18n-aria="splash.aria">
       <div class="splash-orb">
         <div class="splash-ring"></div>
         <div class="splash-ring splash-ring-2"></div>
@@ -49,15 +49,15 @@
             <rect x="26" y="12" width="5" height="16" rx="2.5" fill="url(#embG)" />
           </svg>
           <div class="brand-text">
-            <h1 class="brand-title">オフライン文字起こし</h1>
+            <h1 class="brand-title" data-i18n="app.title">オフライン文字起こし</h1>
           </div>
         </div>
         <div class="header-actions">
-          <button id="importBtn" class="icon-btn" title="音声ファイルを読み込み" aria-label="音声ファイルを読み込み">
+          <button id="importBtn" class="icon-btn" title="音声ファイルを読み込み" aria-label="音声ファイルを読み込み" data-i18n-title="home.importAudio" data-i18n-aria="home.importAudio">
             <svg class="ic" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
           </button>
           <input id="fileInput" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.webm" hidden />
-          <button id="settingsBtn" class="icon-btn" title="設定" aria-label="設定">
+          <button id="settingsBtn" class="icon-btn" title="設定" aria-label="設定" data-i18n-title="home.settings" data-i18n-aria="home.settings">
             <svg class="ic" viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
           </button>
         </div>
@@ -65,8 +65,8 @@
 
       <div class="search-field">
         <svg class="ic" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-        <input id="searchInput" aria-label="録音を検索" type="search" placeholder="タイトル・本文から検索" autocomplete="off" />
-        <button id="searchClear" class="search-clear hidden" aria-label="検索をクリア">
+        <input id="searchInput" aria-label="録音を検索" type="search" placeholder="タイトル・本文から検索" autocomplete="off" data-i18n-aria="home.searchAria" data-i18n-placeholder="home.searchPlaceholder" />
+        <button id="searchClear" class="search-clear hidden" aria-label="検索をクリア" data-i18n-aria="home.searchClear">
           <svg class="ic" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
         </button>
       </div>
@@ -78,14 +78,14 @@
               <div id="importBannerName" class="import-banner-name">音声ファイル</div>
               <div id="importBannerStage" class="import-banner-stage">デコード中...</div>
             </div>
-            <button id="importBannerCancel" class="import-banner-cancel" type="button" aria-label="インポートを中止">
+            <button id="importBannerCancel" class="import-banner-cancel" type="button" aria-label="インポートを中止" data-i18n-aria="import.cancelAria">
               <svg class="ic" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
             </button>
           </div>
           <div class="progress-track"><div id="importBannerBar" class="progress-fill indeterminate"></div></div>
         </div>
 
-        <div id="isolationWarn" class="banner warn hidden" role="alert">
+        <div id="isolationWarn" class="banner warn hidden" role="alert" data-i18n="home.warnIsolation">
           ブラウザの高速処理モードを有効にできませんでした。ページを再読み込みするか、最新の Chrome / Edge / Firefox で開いてください。
         </div>
 
@@ -116,17 +116,17 @@
             <rect x="28" y="14" width="8" height="38" rx="4" />
             <rect x="42" y="22" width="8" height="22" rx="4" />
           </svg>
-          <div class="empty-title">まだ録音がありません</div>
-          <div class="empty-sub">下の「録音を開始」から完全オフラインで録音・文字起こしできます</div>
+          <div id="emptyTitle" class="empty-title">まだ録音がありません</div>
+          <div id="emptySub" class="empty-sub">下の「録音を開始」から完全オフラインで録音・文字起こしできます</div>
         </div>
       </main>
 
       <div class="dock">
-        <button id="recordFab" class="rec-cta" aria-label="録音を開始">
+        <button id="recordFab" class="rec-cta" aria-label="録音を開始" data-i18n-aria="home.startRecording">
           <span class="rec-cta-icon">
             <svg class="ic" viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
           </span>
-          <span class="rec-cta-label">録音を開始</span>
+          <span class="rec-cta-label" data-i18n="home.startRecording">録音を開始</span>
         </button>
       </div>
     </section>
@@ -143,38 +143,38 @@
         <div class="studio-wave">
           <canvas id="waveCanvas" class="wave-canvas" aria-hidden="true"></canvas>
           <div class="wave-overlay">
-            <span id="liveVadStatus" class="vad-pill">待機中</span>
+            <span id="liveVadStatus" class="vad-pill" data-i18n="rec.vadIdle">音声待機中</span>
             <span id="liveDb" class="db-pill">-∞ dB</span>
           </div>
         </div>
         <div id="liveTranscriptPane" class="studio-transcript">
           <div class="transcript-head">
-            <span class="transcript-head-title">ライブ文字起こし</span>
-            <span id="preStatus" class="pre-status"><span class="pre-dot"></span><span id="preStatusText">先読み待機中</span></span>
+            <span class="transcript-head-title" data-i18n="rec.liveTitle">ライブ文字起こし</span>
+            <span id="preStatus" class="pre-status"><span class="pre-dot"></span><span id="preStatusText" data-i18n="rec.preIdle">先読み待機中</span></span>
           </div>
           <div id="liveTranscriptText" class="live-transcript-text">
-            <span class="muted">話しかけると、区切りごとに文字起こしがここへ確定していきます...</span>
+            <span class="muted" data-i18n="rec.livePlaceholder">話しかけると、区切りごとに文字起こしがここへ確定していきます...</span>
           </div>
         </div>
         <div id="finalizingOverlay" class="finalizing-overlay hidden">
           <div class="spinner"></div>
-          <div id="finalizingLabel">高精度で文字起こし中...</div>
-          <button id="cancelInferBtn" class="mini-chip">キャンセル</button>
+          <div id="finalizingLabel" data-i18n="rec.finalizing">高精度で文字起こし中...</div>
+          <button id="cancelInferBtn" class="mini-chip" data-i18n="common.cancel">キャンセル</button>
         </div>
       </div>
 
       <div class="studio-deck">
-        <button id="recDiscardBtn" class="deck-ghost" aria-label="破棄">
+        <button id="recDiscardBtn" class="deck-ghost" aria-label="破棄" data-i18n-aria="rec.discard">
           <svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg>
-          <span>破棄</span>
+          <span data-i18n="rec.discard">破棄</span>
         </button>
-        <button id="pauseBtn" class="deck-ring" aria-label="一時停止">
+        <button id="pauseBtn" class="deck-ring" aria-label="一時停止" data-i18n-aria="rec.pause">
           <svg id="pauseIcon" class="ic" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
-          <span id="pauseLabel">一時停止</span>
+          <span id="pauseLabel" data-i18n="rec.pause">一時停止</span>
         </button>
-        <button id="stopBtn" class="deck-save" aria-label="完了して保存">
+        <button id="stopBtn" class="deck-save" aria-label="完了して保存" data-i18n-aria="rec.done">
           <svg class="ic" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-          <span>完了して保存</span>
+          <span data-i18n="rec.done">完了して保存</span>
         </button>
       </div>
     </section>
@@ -182,14 +182,14 @@
     <!-- DETAIL VIEW -->
     <section id="viewDetail" class="view">
       <header class="detail-header">
-        <button id="detailBackBtn" class="icon-btn" aria-label="戻る">
+        <button id="detailBackBtn" class="icon-btn" aria-label="戻る" data-i18n-aria="detail.back">
           <svg class="ic" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
         </button>
         <div id="detailTitle" class="detail-title">&nbsp;</div>
-        <button id="detailRenameBtn" class="icon-btn" aria-label="名前変更">
+        <button id="detailRenameBtn" class="icon-btn" aria-label="名前変更" data-i18n-aria="detail.rename">
           <svg class="ic" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
         </button>
-        <button id="detailDeleteBtn" class="icon-btn" aria-label="削除">
+        <button id="detailDeleteBtn" class="icon-btn" aria-label="削除" data-i18n-aria="detail.delete">
           <svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg>
         </button>
       </header>
@@ -202,30 +202,30 @@
       <div class="action-bar">
         <button id="detailCopyBtn" class="action-btn">
           <svg class="ic" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
-          <span>コピー</span>
+          <span data-i18n="detail.copy">コピー</span>
         </button>
         <button id="detailSrtBtn" class="action-btn">
           <svg class="ic" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></svg>
-          <span>SRT</span>
+          <span data-i18n="detail.copySrt">SRTコピー</span>
         </button>
         <button id="detailShareBtn" class="action-btn">
           <svg class="ic" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
-          <span>共有</span>
+          <span data-i18n="detail.share">共有</span>
         </button>
         <button id="detailRetranscribeBtn" class="action-btn accent">
           <svg class="ic" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-          <span>再変換</span>
+          <span data-i18n="detail.retranscribe">再変換</span>
         </button>
       </div>
 
       <div class="player-dock">
         <div class="scrub">
           <canvas id="detailWave" class="scrub-canvas" aria-hidden="true"></canvas>
-          <input id="detailSeek" type="range" min="0" max="1000" value="0" class="scrub-range" aria-label="再生位置" />
+          <input id="detailSeek" type="range" min="0" max="1000" value="0" class="scrub-range" aria-label="再生位置" data-i18n-aria="detail.seek" />
         </div>
         <div class="player-controls">
           <span id="detailCurTime" class="time-lbl">00:00</span>
-          <button id="detailPlayBtn" class="play-btn" aria-label="再生・一時停止">
+          <button id="detailPlayBtn" class="play-btn" aria-label="再生・一時停止" data-i18n-aria="detail.playPause">
             <svg id="detailPlayIcon" class="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           </button>
           <span id="detailDurTime" class="time-lbl right">00:00</span>
@@ -235,26 +235,32 @@
 
     <!-- SETTINGS BOTTOM SHEET -->
     <div id="settingsBackdrop" class="sheet-backdrop hidden">
-      <div class="sheet" role="dialog" aria-label="設定">
+      <div class="sheet" role="dialog" aria-label="設定" data-i18n-aria="settings.title">
         <div class="sheet-handle"></div>
-        <div class="sheet-title">設定</div>
+        <div class="sheet-title" data-i18n="settings.title">設定</div>
 
-        <div class="sheet-label">オンデバイスモデル (Cohere Transcribe 2.0 Nano)</div>
+        <div class="sheet-label" data-i18n="settings.model">オンデバイスモデル (Cohere Transcribe 2.0 Nano)</div>
         <div id="modelOptions" class="model-options"></div>
 
         <div class="sheet-divider"></div>
 
-        <div class="sheet-label">認識言語</div>
+        <div class="sheet-label" data-i18n="settings.recLang">認識言語</div>
         <div id="langChips" class="chip-group">
           <button class="filter-chip" data-lang="ja">日本語</button>
-          <button class="filter-chip" data-lang="auto">自動</button>
+          <button class="filter-chip" data-lang="auto" data-i18n="settings.langAuto">自動</button>
           <button class="filter-chip" data-lang="en">English</button>
+        </div>
+
+        <div class="sheet-label" data-i18n="settings.uiLang">表示言語</div>
+        <div id="uiLangChips" class="chip-group">
+          <button class="filter-chip" data-ui-lang="ja">日本語</button>
+          <button class="filter-chip" data-ui-lang="en">English</button>
         </div>
 
         <div class="sheet-row">
           <div>
-            <div class="sheet-row-title">高速先読み文字起こし</div>
-            <div class="sheet-row-sub">発話の区切りで録音中に先読み変換。停止後の待ち時間をほぼゼロに</div>
+            <div class="sheet-row-title" data-i18n="settings.liveTitle">高速先読み文字起こし</div>
+            <div class="sheet-row-sub" data-i18n="settings.liveSub">発話の区切りで録音中に先読み変換。停止後の待ち時間をほぼゼロに</div>
           </div>
           <label class="switch">
             <input id="liveToggle" type="checkbox" />
@@ -262,17 +268,17 @@
           </label>
         </div>
 
-        <div class="sheet-label">推論スレッド数（4 スレッド推奨・最大 4）</div>
+        <div class="sheet-label" data-i18n="settings.threads">推論スレッド数（4 スレッド推奨・最大 4）</div>
         <div id="threadChips" class="chip-group">
-          <button class="filter-chip" data-threads="1">1 スレッド</button>
-          <button class="filter-chip" data-threads="2">2 スレッド</button>
-          <button class="filter-chip" data-threads="4">4 スレッド</button>
+          <button class="filter-chip" data-threads="1" data-i18n="settings.threads1">1 スレッド</button>
+          <button class="filter-chip" data-threads="2" data-i18n="settings.threads2">2 スレッド</button>
+          <button class="filter-chip" data-threads="4" data-i18n="settings.threads4">4 スレッド</button>
         </div>
 
         <details class="diag-details">
-          <summary>診断ログ</summary>
+          <summary data-i18n="settings.diag">診断ログ</summary>
           <pre id="diagLog"></pre>
-          <button id="copyDiagBtn" class="mini-chip">診断ログをコピー</button>
+          <button id="copyDiagBtn" class="mini-chip" data-i18n="settings.copyDiag">診断ログをコピー</button>
         </details>
 
         <div id="diagFooter" class="sheet-footer">

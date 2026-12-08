@@ -54,6 +54,7 @@ fun SettingsSheet(
     onDeleteQuant: (ModelQuant) -> Unit
 ) {
     val settings = state.settings
+    val strings = LocalAppStrings.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = BgSurface,
@@ -67,13 +68,13 @@ fun SettingsSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "設定",
+                text = strings.settingsTitle,
                 style = MaterialTheme.typography.titleLarge
             )
 
             // Model quantization selection
             Text(
-                text = "オンデバイスモデル (Cohere Transcribe 2.0 Nano)",
+                text = strings.settingsModel,
                 style = MaterialTheme.typography.labelMedium
             )
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,11 +100,11 @@ fun SettingsSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = quant.displayName,
+                                    text = strings.quantName(quant),
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
-                                    text = "${quant.sizeLabel} · ${if (downloaded) "ダウンロード済み" else "未取得"}",
+                                    text = "${quant.sizeLabel} · ${if (downloaded) strings.downloaded else strings.notDownloaded}",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
@@ -112,7 +113,7 @@ fun SettingsSheet(
                                     if (selected) {
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = "選択中",
+                                            contentDescription = strings.selected,
                                             tint = AccentEmerald,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -120,7 +121,7 @@ fun SettingsSheet(
                                     IconButton(onClick = { onDeleteQuant(quant) }) {
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "モデル削除",
+                                            contentDescription = strings.deleteModel,
                                             tint = TextMuted
                                         )
                                     }
@@ -129,7 +130,7 @@ fun SettingsSheet(
                                 IconButton(onClick = { onDownloadQuant(quant) }) {
                                     Icon(
                                         imageVector = Icons.Rounded.Download,
-                                        contentDescription = "ダウンロード",
+                                        contentDescription = strings.download,
                                         tint = AccentEmerald
                                     )
                                 }
@@ -156,12 +157,25 @@ fun SettingsSheet(
                 uncheckedTrackColor = BgSurface2,
                 uncheckedBorderColor = BorderHairline
             )
-            Text(text = "認識言語", style = MaterialTheme.typography.labelMedium)
+            Text(text = strings.recognitionLanguage, style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ja" to "日本語", "auto" to "自動", "en" to "English").forEach { (code, label) ->
+                listOf("ja" to "日本語", "auto" to strings.langAuto, "en" to "English").forEach { (code, label) ->
                     FilterChip(
                         selected = settings.language == code,
                         onClick = { onUpdateSettings { it.copy(language = code) } },
+                        label = { Text(label) },
+                        colors = chipColors
+                    )
+                }
+            }
+
+            // UI display language (placed right below the recognition language)
+            Text(text = strings.displayLanguage, style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("ja" to "日本語", "en" to "English").forEach { (code, label) ->
+                    FilterChip(
+                        selected = settings.uiLanguage == code,
+                        onClick = { onUpdateSettings { it.copy(uiLanguage = code) } },
                         label = { Text(label) },
                         colors = chipColors
                     )
@@ -175,9 +189,9 @@ fun SettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Clean モード（整文）", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.cleanTitle, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "「えー」「あのー」等のフィラーを自動除去",
+                        strings.cleanSub,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -195,9 +209,9 @@ fun SettingsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("録音中リアルタイム表示", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.liveToggleTitle, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Silero VAD 連動の疑似ストリーミング文字起こし",
+                        strings.liveToggleSub,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -209,13 +223,13 @@ fun SettingsSheet(
             }
 
             // CPU Threads
-            Text(text = "推論スレッド数（通常は 4 が最速）", style = MaterialTheme.typography.labelMedium)
+            Text(text = strings.threadsTitle, style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(2, 4, 6).forEach { nt ->
                     FilterChip(
                         selected = settings.threads == nt,
                         onClick = { onUpdateSettings { it.copy(threads = nt) } },
-                        label = { Text("${nt} スレッド") },
+                        label = { Text(strings.threadsChip(nt)) },
                         colors = chipColors
                     )
                 }
@@ -223,7 +237,7 @@ fun SettingsSheet(
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "オフライン文字起こし · Apache 2.0 OSS · Cohere Transcribe 2.0 Nano & transcribe.cpp",
+                text = strings.settingsFooter,
                 style = MaterialTheme.typography.labelMedium,
                 color = TextMuted
             )
