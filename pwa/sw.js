@@ -1,10 +1,8 @@
-// Service Worker: Offline App Shell Cache + COOP/COEP header injection
-// Enables SharedArrayBuffer / WASM PThreads on GitHub Pages while allowing
-// Hugging Face CORS model downloads via COEP: credentialless.
+// Service Worker v6: Offline App Shell Cache + COOP/COEP header injection
+// Network-first for lightweight HTML/JS/CSS (always picks up updates in 1 reload when online,
+// falls back to Cache Storage when offline); Cache-first for the 14 MB immutable WASM binary.
 
-const CACHE_NAME = "offline-transcribe-pwa-v5";
-// Only precache the lightweight UI shell (~30 KB) so SW installs & enables COOP/COEP
-// in <200ms without blocking on the 14 MB WASM binary (which is cached on first fetch).
+const CACHE_NAME = "offline-transcribe-pwa-v6";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -51,23 +49,34 @@ self.addEventListener("fetch", (event) => {
 
   // Only intercept same-origin requests; let Hugging Face model downloads go direct
   if (url.origin !== self.location.origin) return;
-
   if (req.cache === "only-if-cached" && req.mode !== "same-origin") return;
+
+  const isWasmBinary = url.pathname.endsWith(".wasm");
 
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(req, { ignoreSearch: true });
-      if (cached) {
-        return withIsolationHeaders(cached);
-      }
-      try {
+
+      if (isWasmBinary) {
+        const cached = await cache.match(req, { ignoreSearch: true });
+        if (cached) return withIsolationHeaders(cached);
         const netResp = await fetch(req);
         if (netResp && netResp.ok) {
           cache.put(req, netResp.clone()).catch(() => {});
         }
         return withIsolationHeaders(netResp);
+      }
+
+      // Network-first for HTML/JS/CSS so updates apply immediately when online
+      try {
+        const netResp = await fetch(req, { cache: "no-cache" });
+        if (netResp && netResp.ok) {
+          cache.put(req, netResp.clone()).catch(() => {});
+        }
+        return withIsolationHeaders(netResp);
       } catch (err) {
+        const cached = await cache.match(req, { ignoreSearch: true });
+        if (cached) return withIsolationHeaders(cached);
         if (req.mode === "navigate") {
           const fallback = await cache.match("./index.html");
           if (fallback) return withIsolationHeaders(fallback);

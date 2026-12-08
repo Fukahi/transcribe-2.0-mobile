@@ -88,6 +88,7 @@
         <div id="finalizingOverlay" class="finalizing-overlay hidden">
           <div class="spinner"></div>
           <div id="finalizingLabel">高精度で文字起こし中...</div>
+          <button id="cancelInferBtn" class="mini-chip">キャンセル</button>
         </div>
       </div>
 
@@ -199,7 +200,7 @@
           <button class="filter-chip" data-threads="6">6 スレッド</button>
         </div>
 
-        <div class="sheet-footer">
+        <div id="diagFooter" class="sheet-footer">
           オフライン文字起こし PWA · Apache 2.0 OSS · Cohere Transcribe 2.0 Nano &amp; CrispASR WASM
         </div>
       </div>

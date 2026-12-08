@@ -33,10 +33,12 @@ const appState = {
   cachedModels: new Set(),
   modelReady: false,
   modelBusy: false,
+  activeThreads: 0,
   downloading: false,
   worker: null,
   workerReqId: 0,
   pendingRequests: new Map(),
+  finalizingTimerId: null,
   // Recording
   recActive: false,
   recPaused: false,
@@ -295,8 +297,10 @@ function ensureWorker() {
     if (msg.type === "modelReady") {
       appState.modelReady = true;
       appState.modelBusy = false;
+      appState.activeThreads = msg.threads || appState.settings.threads;
       renderModelCard();
-      showToast(`${msg.modelKey} 読み込み完了 (${((msg.loadMs || 0) / 1000).toFixed(1)}s)`);
+      syncSettingsUi();
+      showToast(`${msg.modelKey} 準備完了 (${appState.activeThreads}スレッド · ${((msg.loadMs || 0) / 1000).toFixed(1)}s)`);
       return;
     }
     if (msg.type === "transcribeResult") {
@@ -946,7 +950,15 @@ async function stopAndSaveRecording() {
     return;
   }
 
-  $("finalizingLabel").textContent = "高精度で文字起こし中...";
+  const inferStart = performance.now();
+  const updateFinalizingLabel = () => {
+    const sec = ((performance.now() - inferStart) / 1000).toFixed(1);
+    const th = appState.activeThreads || appState.settings.threads;
+    $("finalizingLabel").textContent = `文字起こし中... (${th}スレッド · ${sec}s)`;
+  };
+  updateFinalizingLabel();
+  clearInterval(appState.finalizingTimerId);
+  appState.finalizingTimerId = setInterval(updateFinalizingLabel, 200);
   $("finalizingOverlay").classList.remove("hidden");
   $("pauseBtn").disabled = true;
   $("stopBtn").disabled = true;
@@ -974,6 +986,7 @@ async function stopAndSaveRecording() {
     showToast("文字起こしエラー: " + err.message);
     switchView("viewHome");
   } finally {
+    clearInterval(appState.finalizingTimerId);
     $("finalizingOverlay").classList.add("hidden");
     $("pauseBtn").disabled = false;
     $("stopBtn").disabled = false;
@@ -1136,7 +1149,36 @@ function syncSettingsUi() {
     b.classList.toggle("active", Number(b.dataset.threads) === appState.settings.threads);
   });
   $("liveToggle").checked = appState.settings.liveStreaming;
+  const diag = $("diagFooter");
+  if (diag) {
+    const coi = window.crossOriginIsolated ? "ON" : "OFF";
+    const th = appState.activeThreads ? `${appState.activeThreads}スレッド稼働中` : "未読込";
+    diag.textContent = `オフライン文字起こし PWA (v6) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
+  }
 }
+
+$("cancelInferBtn").addEventListener("click", () => {
+  clearInterval(appState.finalizingTimerId);
+  if (appState.worker) {
+    appState.worker.terminate();
+    appState.worker = null;
+  }
+  for (const [, p] of appState.pendingRequests) {
+    p.reject(new Error("キャンセルしました"));
+  }
+  appState.pendingRequests.clear();
+  appState.modelReady = false;
+  appState.modelBusy = false;
+  appState.activeThreads = 0;
+  $("finalizingOverlay").classList.add("hidden");
+  $("pauseBtn").disabled = false;
+  $("stopBtn").disabled = false;
+  switchView("viewHome");
+  renderModelCard();
+  if (appState.cachedModels.has(appState.settings.modelKey)) {
+    downloadAndLoadModel(appState.settings.modelKey);
+  }
+});
 
 $("searchInput").addEventListener("input", renderRecordingsList);
 $("importBtn").addEventListener("click", () => $("fileInput").click());
