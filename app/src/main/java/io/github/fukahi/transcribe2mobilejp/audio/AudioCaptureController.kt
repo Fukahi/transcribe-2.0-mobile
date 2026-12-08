@@ -14,13 +14,14 @@ class AudioCaptureController {
     private var captureThread: Thread? = null
 
     private val lock = Any()
-    private var pcmBuffer = ShortArray(WavUtil.SAMPLE_RATE * 60)
+    private var pcmBuffer = ShortArray(WavUtil.SAMPLE_RATE * 30)
     private var pcmSize = 0
 
     @SuppressLint("MissingPermission")
     fun start(
         onAmplitude: (Float) -> Unit,
-        onChunk: (FloatArray) -> Unit
+        onChunk: (FloatArray) -> Unit,
+        onLimitReached: () -> Unit = {}
     ): Boolean {
         if (isRecording.get()) return false
         val minBuf = AudioRecord.getMinBufferSize(
@@ -42,7 +43,7 @@ class AudioCaptureController {
         }
 
         synchronized(lock) {
-            pcmBuffer = ShortArray(WavUtil.SAMPLE_RATE * 60)
+            pcmBuffer = ShortArray(WavUtil.SAMPLE_RATE * 30)
             pcmSize = 0
         }
 
@@ -65,32 +66,51 @@ class AudioCaptureController {
                     continue
                 }
 
-                // Append to full recording buffer
+                // Append to recording buffer with hard cap (60 min) to prevent OOM
+                var hitLimit = false
+                val accepted: Int
                 synchronized(lock) {
-                    if (pcmSize + read > pcmBuffer.size) {
-                        pcmBuffer = pcmBuffer.copyOf(maxOf(pcmBuffer.size * 2, pcmSize + read))
+                    val remaining = WavUtil.MAX_SAMPLES - pcmSize
+                    accepted = minOf(read, remaining)
+                    if (accepted > 0) {
+                        if (pcmSize + accepted > pcmBuffer.size) {
+                            val grown = minOf(
+                                WavUtil.MAX_SAMPLES,
+                                maxOf(pcmBuffer.size + WavUtil.SAMPLE_RATE * 60, pcmSize + accepted)
+                            )
+                            pcmBuffer = pcmBuffer.copyOf(grown)
+                        }
+                        System.arraycopy(frame, 0, pcmBuffer, pcmSize, accepted)
+                        pcmSize += accepted
                     }
-                    System.arraycopy(frame, 0, pcmBuffer, pcmSize, read)
-                    pcmSize += read
+                    if (pcmSize >= WavUtil.MAX_SAMPLES) {
+                        hitLimit = true
+                    }
                 }
 
-                // RMS amplitude for dot waveform
-                var sumSq = 0.0
-                for (i in 0 until read) {
-                    val f = frame[i] / 32768.0f
-                    sumSq += f * f
-                    if (chunkPos < chunkAcc.size) {
-                        chunkAcc[chunkPos++] = f
+                if (accepted > 0) {
+                    var sumSq = 0.0
+                    for (i in 0 until accepted) {
+                        val f = frame[i] / 32768.0f
+                        sumSq += f * f
+                        if (chunkPos < chunkAcc.size) {
+                            chunkAcc[chunkPos++] = f
+                        }
+                    }
+                    val rms = sqrt(sumSq / accepted).toFloat()
+                    val visualAmp = (rms * 5.5f).coerceIn(0f, 1f)
+                    onAmplitude(visualAmp)
+
+                    if (chunkPos >= chunkAcc.size) {
+                        onChunk(chunkAcc.copyOf(chunkPos))
+                        chunkPos = 0
                     }
                 }
-                val rms = sqrt(sumSq / read).toFloat()
-                // Visual scaling tuned for speech levels
-                val visualAmp = (rms * 5.5f).coerceIn(0f, 1f)
-                onAmplitude(visualAmp)
 
-                if (chunkPos >= chunkAcc.size) {
-                    onChunk(chunkAcc.copyOf(chunkPos))
-                    chunkPos = 0
+                if (hitLimit) {
+                    isRecording.set(false)
+                    onLimitReached()
+                    break
                 }
             }
 
@@ -107,7 +127,7 @@ class AudioCaptureController {
     }
 
     fun getCapturedDurationMs(): Long = synchronized(lock) {
-        (pcmSize * 1000L) / WavUtil.SAMPLE_RATE
+        (pcmSize.toLong() * 1000L) / WavUtil.SAMPLE_RATE
     }
 
     fun stopAndSnapshot(): Pair<ShortArray, Int> {
@@ -122,7 +142,11 @@ class AudioCaptureController {
         audioRecord = null
 
         return synchronized(lock) {
-            pcmBuffer.copyOf(pcmSize) to pcmSize
+            val out = pcmBuffer
+            val count = pcmSize
+            pcmBuffer = ShortArray(0)
+            pcmSize = 0
+            out to count
         }
     }
 }

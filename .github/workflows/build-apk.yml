@@ -7,31 +7,46 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  TRANSCRIBE_CPP_SHA: fcdf11ce393741db1bf7a84c9d3b6d74c6684866
 
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: Cache transcribe.cpp v0.6.0 source
+      - name: Cache transcribe.cpp source
         id: cache-transcribe
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: third_party/transcribe.cpp
-          key: transcribe-cpp-v0.6.0-src-v1
+          key: transcribe-cpp-${{ env.TRANSCRIBE_CPP_SHA }}-v1
 
-      - name: Fetch transcribe.cpp v0.6.0
-        if: steps.cache-transcribe.outputs.cache-hit != 'true'
+      - name: Fetch and verify transcribe.cpp
         run: |
-          mkdir -p third_party
-          git clone --depth 1 --branch v0.6.0 --recurse-submodules --shallow-submodules \
-            https://github.com/handy-computer/transcribe.cpp.git third_party/transcribe.cpp
+          if [ ! -d third_party/transcribe.cpp/.git ]; then
+            rm -rf third_party/transcribe.cpp
+            mkdir -p third_party
+            git clone --depth 1 --branch v0.6.0 --recurse-submodules --shallow-submodules \
+              https://github.com/handy-computer/transcribe.cpp.git third_party/transcribe.cpp
+          fi
+          ACTUAL_SHA="$(git -C third_party/transcribe.cpp rev-parse HEAD)"
+          echo "transcribe.cpp HEAD: ${ACTUAL_SHA}"
+          if [ "${ACTUAL_SHA}" != "${TRANSCRIBE_CPP_SHA}" ]; then
+            echo "::error::transcribe.cpp commit SHA mismatch! expected=${TRANSCRIBE_CPP_SHA} actual=${ACTUAL_SHA}"
+            exit 1
+          fi
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
@@ -46,30 +61,112 @@ jobs:
             "build-tools;35.0.0" >/dev/null
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: 8.11.1
 
-      - name: Build Release APK (arm64-v8a)
-        run: gradle assembleRelease --stacktrace
+      - name: Build Debug Preview APK (arm64-v8a)
+        run: gradle assembleDebug --stacktrace
 
-      - name: Rename APK
+      - name: Verify native ELF hardening (RELRO / BIND_NOW / NX)
+        run: |
+          READELF="${ANDROID_HOME}/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          SO_PATH="$(find app/build/intermediates/merged_native_libs/debug -name 'libtranscribe_jni.so' | head -n 1)"
+          echo "Inspecting: ${SO_PATH}"
+          "${READELF}" -l "${SO_PATH}" | grep -E "GNU_RELRO|GNU_STACK"
+          "${READELF}" -d "${SO_PATH}" | grep -E "BIND_NOW|FLAGS"
+
+      - name: Prepare preview APK artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a-debug.apk
+          sha256sum dist/Transcribe-2.0-Mobile-JP-arm64-v8a-debug.apk > dist/SHA256SUMS.txt
           ls -lh dist/
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload Debug Preview APK artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Transcribe-2.0-Mobile-JP-arm64-v8a
-          path: dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+          name: Transcribe-2.0-Mobile-JP-arm64-v8a-debug
+          path: dist/
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
+  release:
+    needs: build-apk
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.1.0-preview' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'Transcribe 2.0 Mobile JP (Preview)' }}
-          files: dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+          persist-credentials: false
+
+      - name: Require release signing keystore secret
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "${KEYSTORE_B64}" ]; then
+            echo "::error::RELEASE_KEYSTORE_BASE64 secret is required to publish a signed release tag."
+            exit 1
+          fi
+
+      - name: Restore transcribe.cpp source
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: third_party/transcribe.cpp
+          key: transcribe-cpp-${{ env.TRANSCRIBE_CPP_SHA }}-v1
+
+      - name: Verify transcribe.cpp SHA
+        run: |
+          if [ ! -d third_party/transcribe.cpp/.git ]; then
+            mkdir -p third_party
+            git clone --depth 1 --branch v0.6.0 --recurse-submodules --shallow-submodules \
+              https://github.com/handy-computer/transcribe.cpp.git third_party/transcribe.cpp
+          fi
+          ACTUAL_SHA="$(git -C third_party/transcribe.cpp rev-parse HEAD)"
+          [ "${ACTUAL_SHA}" = "${TRANSCRIBE_CPP_SHA}" ]
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android NDK 27.2 & CMake 3.22.1
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" >/dev/null
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build Signed Release APK
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_TMP="$(mktemp)"
+          trap 'rm -f "${KEYSTORE_TMP}"' EXIT
+          echo "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_TMP}"
+          export RELEASE_KEYSTORE_PATH="${KEYSTORE_TMP}"
+          gradle assembleRelease --stacktrace
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+          sha256sum dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk > dist/SHA256SUMS.txt
+
+      - name: Publish Signed GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          files: |
+            dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+            dist/SHA256SUMS.txt
           generate_release_notes: true

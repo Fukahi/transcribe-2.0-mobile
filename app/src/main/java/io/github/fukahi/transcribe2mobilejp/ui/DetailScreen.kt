@@ -1,6 +1,12 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,9 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +65,18 @@ import io.github.fukahi.transcribe2mobilejp.audio.PlaybackState
 import io.github.fukahi.transcribe2mobilejp.data.RecordingItem
 import io.github.fukahi.transcribe2mobilejp.data.TimeFormatters
 import io.github.fukahi.transcribe2mobilejp.ui.theme.RecorderColors
+
+private fun copySensitiveText(context: Context, label: String, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = ClipData.newPlainText(label, text).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+    }
+    cm.setPrimaryClip(clip)
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -77,7 +93,6 @@ fun DetailScreen(
     onNotify: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var showRenameDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var titleInput by remember(item.title) { mutableStateOf(item.title) }
@@ -126,7 +141,7 @@ fun DetailScreen(
                 )
             }
             IconButton(onClick = {
-                clipboard.setText(AnnotatedString(item.transcript))
+                copySensitiveText(context, "Transcript", item.transcript)
                 onNotify("文字起こしをコピーしました")
             }) {
                 Icon(
@@ -138,14 +153,13 @@ fun DetailScreen(
             IconButton(onClick = {
                 val share = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, item.title)
                     putExtra(Intent.EXTRA_TEXT, item.transcript)
                 }
-                context.startActivity(Intent.createChooser(share, "テキストを共有"))
+                context.startActivity(Intent.createChooser(share, "文字起こし本文を共有"))
             }) {
                 Icon(
                     imageVector = Icons.Rounded.Share,
-                    contentDescription = "共有",
+                    contentDescription = "文字起こし本文を共有",
                     tint = RecorderColors.TextSecondary
                 )
             }
@@ -197,7 +211,7 @@ fun DetailScreen(
                                 .clip(CircleShape)
                                 .clickable {
                                     val srt = TimeFormatters.toSrt(item)
-                                    clipboard.setText(AnnotatedString(srt))
+                                    copySensitiveText(context, "SRT Subtitles", srt)
                                     onNotify("SRT字幕をコピーしました")
                                 }
                         ) {

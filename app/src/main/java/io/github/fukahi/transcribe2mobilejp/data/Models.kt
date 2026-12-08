@@ -11,27 +11,36 @@ enum class ModelQuant(
     val displayName: String,
     val sizeLabel: String,
     val fileName: String,
-    val downloadUrl: String
+    val downloadUrl: String,
+    val expectedBytes: Long,
+    val expectedSha256: String
 ) {
     Q4_K_M(
         id = "Q4_K_M",
         displayName = "Q4_K_M（高速・推奨）",
         sizeLabel = "319 MB",
         fileName = "cohere-transcribe-2.0-nano-Q4_K_M.gguf",
-        downloadUrl = "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/cohere-transcribe-2.0-nano-Q4_K_M.gguf"
+        downloadUrl = "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q4_K_M.gguf",
+        expectedBytes = 334_728_224L,
+        expectedSha256 = "96685bb54510d43e6cd7c729d02931a232466721cc4de3cec5d5d4f3438bcf81"
     ),
     Q8_0(
         id = "Q8_0",
         displayName = "Q8_0（高精度）",
         sizeLabel = "503 MB",
         fileName = "cohere-transcribe-2.0-nano-Q8_0.gguf",
-        downloadUrl = "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/cohere-transcribe-2.0-nano-Q8_0.gguf"
+        downloadUrl = "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
+        expectedBytes = 527_797_280L,
+        expectedSha256 = "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89"
     );
 
     companion object {
         const val VAD_FILE_NAME = "silero-vad-v6.2-F32.gguf"
         const val VAD_DOWNLOAD_URL =
-            "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/main/silero-vad-v6.2-F32.gguf"
+            "https://huggingface.co/handy-computer/silero-vad-v6.2-gguf/resolve/a9b2d61c20ae4ddf3644edb34969e8185a485448/silero-vad-v6.2-F32.gguf"
+        const val VAD_EXPECTED_BYTES = 1_241_056L
+        const val VAD_EXPECTED_SHA256 =
+            "0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6"
     }
 }
 

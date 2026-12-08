@@ -17,7 +17,7 @@ class RecordingForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        if (intent == null || intent.action != ACTION_START) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -34,7 +34,7 @@ class RecordingForegroundService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun ensureChannel() {
@@ -75,18 +75,21 @@ class RecordingForegroundService : Service() {
         private const val ACTION_START = "action_start"
         private const val ACTION_STOP = "action_stop"
 
-        fun start(context: Context) {
+        fun start(context: Context): Boolean {
             val intent = Intent(context, RecordingForegroundService::class.java).apply {
                 action = ACTION_START
             }
-            runCatching { context.startForegroundService(intent) }
+            return runCatching {
+                context.startForegroundService(intent)
+                true
+            }.getOrDefault(false)
         }
 
         fun stop(context: Context) {
             val intent = Intent(context, RecordingForegroundService::class.java).apply {
                 action = ACTION_STOP
             }
-            runCatching { context.startService(intent) }
+            runCatching { context.stopService(intent) }
         }
     }
 }

@@ -24,6 +24,9 @@ if(NOT EXISTS "${TRANSCRIBE_CPP_DIR}/CMakeLists.txt")
         "Clone https://github.com/handy-computer/transcribe.cpp (tag v0.6.0) with submodules.")
 endif()
 
+# Expose transcribe.cpp headers when included as a CMake subdirectory
+include_directories("${TRANSCRIBE_CPP_DIR}/include")
+
 add_subdirectory("${TRANSCRIBE_CPP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/transcribe_cpp")
 
 add_library(transcribe_jni SHARED
@@ -32,6 +35,12 @@ add_library(transcribe_jni SHARED
 
 target_include_directories(transcribe_jni PRIVATE
     "${TRANSCRIBE_CPP_DIR}/include"
+)
+
+# ELF hardening flags
+target_link_options(transcribe_jni PRIVATE
+    "-Wl,-z,relro,-z,now"
+    "-Wl,-z,noexecstack"
 )
 
 find_library(ANDROID_LOG_LIB log)

@@ -10,4 +10,11 @@ third_party/
 *.aab
 *.jks
 *.keystore
+*.wav
+*.gguf
+*.part
+*.tmp
+recordings.json
+.env
+.env.*
 .DS_Store

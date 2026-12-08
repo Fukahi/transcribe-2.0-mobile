@@ -29,9 +29,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface AppScreen {
     data object Home : AppScreen
@@ -82,6 +82,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val inferenceDispatcher = newSingleThreadContext("AsrInference")
     private val streamInferenceBusy = AtomicBoolean(false)
+    // Monotonic session generation to prevent stale/discarded async results from leaking into new recordings
+    private val recordingGeneration = AtomicLong(0L)
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -90,7 +92,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var timerJob: Job? = null
     private var downloadJob: Job? = null
 
-    // Pseudo-streaming buffers (accessed sequentially on streamLock)
     private val streamLock = Any()
     private val prerollBuffer = ArrayList<Float>()
     private val activeUtterance = ArrayList<Float>()
@@ -157,23 +158,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadNativeModels(quant: ModelQuant, threads: Int) {
         viewModelScope.launch {
             _uiState.update { it.copy(modelLoading = true) }
-            val ok = withContext(inferenceDispatcher) {
-                val vadFile = modelManager.vadFile()
-                if (vadFile.exists()) {
-                    TranscribeBridge.nativeInitVad(vadFile.absolutePath)
+            val result = withContext(inferenceDispatcher) {
+                // Cryptographically verify cached models before passing to native ggml
+                if (!modelManager.verifyVadIntegrity()) {
+                    runCatching { modelManager.vadFile().delete() }
+                    return@withContext false to "VAD モデルの整合性検証に失敗しました。再ダウンロードしてください"
                 }
-                val modelFile = modelManager.modelFile(quant)
-                if (modelFile.exists()) {
-                    TranscribeBridge.nativeInitModel(modelFile.absolutePath, threads)
-                } else {
-                    false
+                if (!modelManager.verifyModelIntegrity(quant)) {
+                    modelManager.deleteModel(quant)
+                    return@withContext false to "モデルの SHA-256 検証に失敗しました。再ダウンロードしてください"
                 }
+
+                val vadOk = TranscribeBridge.nativeInitVad(modelManager.vadFile().absolutePath)
+                if (!vadOk) {
+                    return@withContext false to "VAD モデルの読み込みに失敗しました"
+                }
+                val asrOk = TranscribeBridge.nativeInitModel(
+                    modelManager.modelFile(quant).absolutePath,
+                    threads
+                )
+                if (!asrOk) {
+                    return@withContext false to "音声モデルの読み込みに失敗しました"
+                }
+                true to null
             }
+            refreshDownloadedSet()
             _uiState.update {
                 it.copy(
                     modelLoading = false,
-                    modelReady = ok,
-                    statusMessage = if (ok) null else "モデルの読み込みに失敗しました"
+                    modelReady = result.first,
+                    statusMessage = result.second
                 )
             }
         }
@@ -230,21 +244,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(statusMessage = "まずモデルをダウンロードしてください") }
             } else {
                 loadNativeModels(quant, _uiState.value.settings.threads)
-                _uiState.update { it.copy(statusMessage = "モデルを読み込み中です...") }
+                _uiState.update { it.copy(statusMessage = "モデルを検証・読み込み中です...") }
             }
             return
         }
 
         playerController.stop()
+        val gen = recordingGeneration.incrementAndGet()
         resetStreamingBuffers()
         viewModelScope.launch(inferenceDispatcher) {
-            TranscribeBridge.nativeVadReset()
+            if (recordingGeneration.get() == gen) {
+                TranscribeBridge.nativeVadReset()
+            }
         }
 
         val now = System.currentTimeMillis()
         val title = TimeFormatters.defaultTitle(now)
         val started = captureController.start(
             onAmplitude = { amp ->
+                if (recordingGeneration.get() != gen) return@start
                 _uiState.update { state ->
                     val prev = state.activeRecording.amplitudes
                     val next = if (prev.size >= 80) prev.drop(1) + amp else prev + amp
@@ -252,21 +270,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             },
             onChunk = { chunk ->
-                if (_uiState.value.settings.liveStreaming) {
-                    handleStreamingChunk(chunk)
+                if (recordingGeneration.get() == gen && _uiState.value.settings.liveStreaming) {
+                    handleStreamingChunk(gen, chunk)
+                }
+            },
+            onLimitReached = {
+                viewModelScope.launch {
+                    if (recordingGeneration.get() == gen) {
+                        _uiState.update { it.copy(statusMessage = "最大録音時間（60分）に達したため保存します") }
+                        stopAndSaveRecording()
+                    }
                 }
             }
         )
 
         if (!started) {
+            recordingGeneration.incrementAndGet()
             _uiState.update { it.copy(statusMessage = "マイクの初期化に失敗しました") }
             return
         }
 
-        RecordingForegroundService.start(appContext)
+        val serviceStarted = RecordingForegroundService.start(appContext)
         _uiState.update {
             it.copy(
                 screen = AppScreen.Recording,
+                statusMessage = if (!serviceStarted) "バックグラウンド録音通知を開始できませんでした（画面オンで継続）" else null,
                 activeRecording = ActiveRecordingState(
                     title = title,
                     startedAtMs = now,
@@ -280,7 +308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
-            while (isActive) {
+            while (isActive && recordingGeneration.get() == gen) {
                 val dur = captureController.getCapturedDurationMs()
                 _uiState.update {
                     it.copy(activeRecording = it.activeRecording.copy(elapsedMs = dur))
@@ -299,6 +327,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun discardRecording() {
+        // Invalidate generation immediately so any in-flight streaming inference is ignored
+        recordingGeneration.incrementAndGet()
         timerJob?.cancel()
         timerJob = null
         captureController.stopAndSnapshot()
@@ -314,6 +344,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAndSaveRecording() {
         if (_uiState.value.activeRecording.isFinalizing) return
+        val finishedGen = recordingGeneration.get()
+        // Advance generation so no further streaming chunks can mutate committedSegments
+        recordingGeneration.incrementAndGet()
         timerJob?.cancel()
         timerJob = null
 
@@ -322,6 +355,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         RecordingForegroundService.stop(appContext)
 
         if (count < WavUtil.SAMPLE_RATE / 5) {
+            resetStreamingBuffers()
             _uiState.update {
                 it.copy(
                     screen = AppScreen.Home,
@@ -332,6 +366,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        val fallbackCommitted = synchronized(streamLock) {
+            val txt = committedSegments.joinToString("")
+            txt
+        }
+        resetStreamingBuffers()
+
         _uiState.update {
             it.copy(activeRecording = it.activeRecording.copy(isFinalizing = true))
         }
@@ -340,68 +380,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val settings = _uiState.value.settings
             val id = UUID.randomUUID().toString()
             val wavFile = store.newWavFile(id)
-            val durationMs = (count * 1000L) / WavUtil.SAMPLE_RATE
+            val durationMs = (count.toLong() * 1000L) / WavUtil.SAMPLE_RATE
 
-            val savedItem = withContext(inferenceDispatcher) {
-                WavUtil.writePcm16Wav(wavFile, pcmShorts, count)
-                val pcmFloat = FloatArray(count) { i -> pcmShorts[i] / 32768.0f }
+            val savedResult = withContext(inferenceDispatcher) {
+                runCatching {
+                    WavUtil.writePcm16Wav(wavFile, pcmShorts, count)
+                    val pcmFloat = FloatArray(count) { i -> pcmShorts[i] / 32768.0f }
 
-                // Compute VAD speech spans for Pixel-Recorder-style timeline bar
-                val rawSegs = TranscribeBridge.nativeVadSegments(pcmFloat)
-                val spans = mutableListOf<VadSpan>()
-                var i = 0
-                while (i + 1 < rawSegs.size) {
-                    val s = (rawSegs[i].toFloat() / count).coerceIn(0f, 1f)
-                    val e = (rawSegs[i + 1].toFloat() / count).coerceIn(s, 1f)
-                    if (e - s > 0.004f) {
-                        spans.add(VadSpan(s, e))
+                    val rawSegs = TranscribeBridge.nativeVadSegments(pcmFloat)
+                    val spans = mutableListOf<VadSpan>()
+                    var i = 0
+                    while (i + 1 < rawSegs.size) {
+                        val s = (rawSegs[i].toFloat() / count).coerceIn(0f, 1f)
+                        val e = (rawSegs[i + 1].toFloat() / count).coerceIn(s, 1f)
+                        if (e - s > 0.004f) {
+                            spans.add(VadSpan(s, e))
+                        }
+                        i += 2
                     }
-                    i += 2
+
+                    val t0 = System.nanoTime()
+                    val res = TranscribeBridge.transcribe(
+                        pcm = pcmFloat,
+                        lang = settings.language,
+                        cleanStyle = settings.cleanStyle,
+                        withWords = true
+                    )
+                    val inferMs = (System.nanoTime() - t0) / 1_000_000L
+
+                    val finalText = if (res.ok && res.text.isNotBlank()) res.text.trim() else fallbackCommitted
+                    val words = if (res.ok) {
+                        res.words.map { WordStamp(it.t, it.s, it.e) }
+                    } else emptyList()
+
+                    RecordingItem(
+                        id = id,
+                        title = active.title.ifBlank { TimeFormatters.defaultTitle(active.startedAtMs) },
+                        createdAtMs = active.startedAtMs.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                        durationMs = durationMs,
+                        wavPath = wavFile.absolutePath,
+                        transcript = finalText,
+                        words = words,
+                        vadSpans = spans,
+                        language = res.language.ifBlank { settings.language },
+                        cleanStyle = settings.cleanStyle,
+                        modelQuant = settings.selectedQuant.id,
+                        inferenceMs = inferMs
+                    )
                 }
-
-                // Run accurate full pass with 10ms word timestamps
-                val t0 = System.nanoTime()
-                val res = TranscribeBridge.transcribe(
-                    pcm = pcmFloat,
-                    lang = settings.language,
-                    cleanStyle = settings.cleanStyle,
-                    withWords = true
-                )
-                val inferMs = (System.nanoTime() - t0) / 1_000_000L
-
-                val fallbackText = synchronized(streamLock) {
-                    committedSegments.joinToString("")
-                }
-                val finalText = if (res.ok && res.text.isNotBlank()) res.text.trim() else fallbackText
-                val words = if (res.ok) {
-                    res.words.map { WordStamp(it.t, it.s, it.e) }
-                } else emptyList()
-
-                RecordingItem(
-                    id = id,
-                    title = active.title.ifBlank { TimeFormatters.defaultTitle(active.startedAtMs) },
-                    createdAtMs = active.startedAtMs.takeIf { it > 0 } ?: System.currentTimeMillis(),
-                    durationMs = durationMs,
-                    wavPath = wavFile.absolutePath,
-                    transcript = finalText,
-                    words = words,
-                    vadSpans = spans,
-                    language = res.language.ifBlank { settings.language },
-                    cleanStyle = settings.cleanStyle,
-                    modelQuant = settings.selectedQuant.id,
-                    inferenceMs = inferMs
-                )
             }
 
-            val updatedList = listOf(savedItem) + _uiState.value.recordings
-            withContext(Dispatchers.IO) { store.saveRecordings(updatedList) }
-
-            _uiState.update {
-                it.copy(
-                    recordings = updatedList,
-                    activeRecording = ActiveRecordingState(),
-                    screen = AppScreen.Detail(savedItem.id)
-                )
+            savedResult.onSuccess { savedItem ->
+                val updatedList = listOf(savedItem) + _uiState.value.recordings
+                val persisted = withContext(Dispatchers.IO) { store.saveRecordings(updatedList) }
+                if (persisted) {
+                    _uiState.update {
+                        it.copy(
+                            recordings = updatedList,
+                            activeRecording = ActiveRecordingState(),
+                            screen = AppScreen.Detail(savedItem.id)
+                        )
+                    }
+                } else {
+                    withContext(Dispatchers.IO) { store.deleteRecordingFile(savedItem) }
+                    _uiState.update {
+                        it.copy(
+                            activeRecording = ActiveRecordingState(),
+                            screen = AppScreen.Home,
+                            statusMessage = "録音データの保存に失敗しました（空き容量を確認してください）"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                runCatching { wavFile.delete() }
+                _uiState.update {
+                    it.copy(
+                        activeRecording = ActiveRecordingState(),
+                        screen = AppScreen.Home,
+                        statusMessage = "録音の保存に失敗しました: ${err.message ?: finishedGen}"
+                    )
+                }
             }
         }
     }
@@ -412,8 +470,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val updated = _uiState.value.recordings.map {
             if (it.id == id) it.copy(title = trimmed) else it
         }
-        _uiState.update { it.copy(recordings = updated) }
-        viewModelScope.launch(Dispatchers.IO) { store.saveRecordings(updated) }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { store.saveRecordings(updated) }
+            if (saved) {
+                _uiState.update { it.copy(recordings = updated) }
+            } else {
+                _uiState.update { it.copy(statusMessage = "タイトルの保存に失敗しました") }
+            }
+        }
     }
 
     fun deleteRecording(id: String) {
@@ -422,15 +486,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             playerController.stop()
         }
         val updated = _uiState.value.recordings.filterNot { it.id == id }
-        _uiState.update { state ->
-            val nextScreen = if (state.screen is AppScreen.Detail && state.screen.recordingId == id) {
-                AppScreen.Home
-            } else state.screen
-            state.copy(recordings = updated, screen = nextScreen)
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            store.deleteRecordingFile(target)
-            store.saveRecordings(updated)
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val fileDeleted = store.deleteRecordingFile(target)
+                val metaSaved = store.saveRecordings(updated)
+                fileDeleted && metaSaved
+            }
+            if (ok) {
+                _uiState.update { state ->
+                    val nextScreen = if (state.screen is AppScreen.Detail && state.screen.recordingId == id) {
+                        AppScreen.Home
+                    } else state.screen
+                    state.copy(recordings = updated, screen = nextScreen)
+                }
+            } else {
+                _uiState.update { it.copy(statusMessage = "録音の完全削除に失敗しました") }
+            }
         }
     }
 
@@ -442,7 +513,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(retranscribingId = id) }
         viewModelScope.launch {
             val updatedItem = withContext(inferenceDispatcher) {
-                val pcm = WavUtil.readWavAsFloatArray(File(item.wavPath))
+                val safeFile = runCatching { store.resolveSafeWavFile(item.id) }.getOrNull()
+                    ?: return@withContext null
+                val pcm = WavUtil.readWavAsFloatArray(safeFile)
                 if (pcm.isEmpty()) return@withContext null
                 val t0 = System.nanoTime()
                 val res = TranscribeBridge.transcribe(
@@ -466,12 +539,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val updatedList = _uiState.value.recordings.map {
                     if (it.id == id) updatedItem else it
                 }
-                withContext(Dispatchers.IO) { store.saveRecordings(updatedList) }
+                val saved = withContext(Dispatchers.IO) { store.saveRecordings(updatedList) }
                 _uiState.update {
                     it.copy(
-                        recordings = updatedList,
+                        recordings = if (saved) updatedList else it.recordings,
                         retranscribingId = null,
-                        statusMessage = "再文字起こし完了 (${updatedItem.inferenceMs} ms)"
+                        statusMessage = if (saved) "再文字起こし完了 (${updatedItem.inferenceMs} ms)" else "再文字起こし結果の保存に失敗しました"
                     )
                 }
             } else {
@@ -497,7 +570,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun handleStreamingChunk(chunk: FloatArray) {
+    private fun handleStreamingChunk(gen: Long, chunk: FloatArray) {
+        if (recordingGeneration.get() != gen) return
+
         val sr = WavUtil.SAMPLE_RATE
         val prerollMax = (0.35f * sr).toInt()
         val minSpeechCommit = (0.45f * sr).toInt()
@@ -505,7 +580,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val partialStep = (1.6f * sr).toInt()
         val maxUtterance = (16.0f * sr).toInt()
 
-        // Fast Silero VAD scoring (runs on its own mutex in C++)
         val vadProb = TranscribeBridge.nativeVadFeed(chunk)
         val isSpeechChunk = if (vadProb >= 0f) {
             vadProb >= 0.45f
@@ -520,6 +594,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         var speakingNow = false
 
         synchronized(streamLock) {
+            if (recordingGeneration.get() != gen) return
             if (isSpeechChunk) {
                 if (!inSpeech) {
                     inSpeech = true
@@ -572,6 +647,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             speakingNow = isSpeechChunk || inSpeech
         }
 
+        if (recordingGeneration.get() != gen) return
         _uiState.update {
             it.copy(activeRecording = it.activeRecording.copy(vadSpeaking = speakingNow))
         }
@@ -580,6 +656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (commitBuf != null) {
             val audio = commitBuf!!
             viewModelScope.launch(inferenceDispatcher) {
+                if (recordingGeneration.get() != gen) return@launch
                 streamInferenceBusy.set(true)
                 try {
                     val res = TranscribeBridge.transcribe(
@@ -588,18 +665,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         cleanStyle = settings.cleanStyle,
                         withWords = false
                     )
-                    if (res.ok && res.text.isNotBlank()) {
+                    if (recordingGeneration.get() == gen && res.ok && res.text.isNotBlank()) {
                         val joined = synchronized(streamLock) {
+                            if (recordingGeneration.get() != gen) return@synchronized null
                             committedSegments.add(res.text.trim())
                             committedSegments.joinToString("")
                         }
-                        _uiState.update {
-                            it.copy(
-                                activeRecording = it.activeRecording.copy(
-                                    committedText = joined,
-                                    partialText = ""
+                        if (joined != null && recordingGeneration.get() == gen) {
+                            _uiState.update {
+                                it.copy(
+                                    activeRecording = it.activeRecording.copy(
+                                        committedText = joined,
+                                        partialText = ""
+                                    )
                                 )
-                            )
+                            }
                         }
                     }
                 } finally {
@@ -610,13 +690,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val audio = partialBuf!!
             viewModelScope.launch(inferenceDispatcher) {
                 try {
+                    if (recordingGeneration.get() != gen) return@launch
                     val res = TranscribeBridge.transcribe(
                         pcm = audio,
                         lang = settings.language,
                         cleanStyle = settings.cleanStyle,
                         withWords = false
                     )
-                    if (res.ok) {
+                    if (recordingGeneration.get() == gen && res.ok) {
                         _uiState.update {
                             it.copy(
                                 activeRecording = it.activeRecording.copy(
@@ -634,6 +715,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        recordingGeneration.incrementAndGet()
         timerJob?.cancel()
         downloadJob?.cancel()
         playerController.stop()
