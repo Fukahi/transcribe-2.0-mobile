@@ -1,0 +1,13 @@
+オフライン文字起こし (Transcribe 2.0 Mobile JP)
+Copyright 2026 Fukahi
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or downloads third-party software and model weights that
+are distributed under their own licenses. See THIRD_PARTY_NOTICES.md for the
+list of components, their licenses and the required copyright notices.
+
+This is an independent, unofficial project. It is not affiliated with, endorsed
+by, or sponsored by Cohere, the authors of transcribe.cpp, CrispASR, ggml or
+Silero. "Cohere" and "Cohere Transcribe" are names/trademarks of their
+respective owners and are used here only to identify the model this app runs.

@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pwa-tests:
+    name: PWA unit tests & static checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Syntax-check PWA scripts
+        run: |
+          set -euo pipefail
+          for f in pwa/*.js; do node --check "$f"; echo "ok: $f"; done
+
+      - name: Validate web app manifest
+        run: python3 -c "import json; json.load(open('pwa/manifest.webmanifest', encoding='utf-8')); print('manifest ok')"
+
+      - name: Check helper scripts
+        run: |
+          python3 -m py_compile scripts/patch-libwhisper.py
+          bash -n scripts/prepare-pwa.sh
+
+      - name: Install Pillow (for PNG icon generation)
+        run: python3 -c "import PIL" 2>/dev/null || sudo apt-get install -y python3-pil
+
+      # Smoke test: the same script the Pages deploy and local dev use must produce a complete site.
+      - name: Prepare PWA (smoke test)
+        run: |
+          set -euo pipefail
+          scripts/prepare-pwa.sh
+          for f in pwa/icon-192.png pwa/icon-512.png pwa/apple-touch-icon.png \
+                   pwa/LICENSE pwa/NOTICE pwa/THIRD_PARTY_NOTICES.md \
+                   pwa/wasm/libwhisper.js pwa/wasm/libwhisper.wasm; do
+            test -s "$f" || { echo "missing or empty: $f" >&2; exit 1; }
+            echo "ok: $f"
+          done

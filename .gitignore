@@ -19,3 +19,12 @@ recordings.json
 .env
 .env.*
 .DS_Store
+node_modules/
+__pycache__/
+*.pyc
+pwa/icon-192.png
+pwa/icon-512.png
+pwa/apple-touch-icon.png
+pwa/LICENSE
+pwa/NOTICE
+pwa/THIRD_PARTY_NOTICES.md
