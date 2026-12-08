@@ -44,6 +44,17 @@ directly from Hugging Face when the user chooses to.
 | GGUF conversion used by the PWA (`q4_k`, `q8_0`) | [cstr/cohere-transcribe-2.0-nano-GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF) | Apache-2.0 |
 | Silero VAD v6.2 (GGUF) | [handy-computer/silero-vad-v6.2-gguf](https://huggingface.co/handy-computer/silero-vad-v6.2-gguf) | MIT |
 
+## 4. Benchmark data and models (`benchmarks/`)
+
+`benchmarks/run_ja_benchmark.py` downloads the following at run time; none of the model
+weights are redistributed in this repository.
+
+| Item | Source | License | Notes |
+|---|---|---|---|
+| FLEURS `ja_jp` test split | [google/fleurs](https://huggingface.co/datasets/google/fleurs) | CC-BY-4.0 | The reference transcripts of the 10 clips used are reproduced (unmodified) in `benchmarks/results_pixel8a.json` and in the README examples. FLEURS © Google, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+| Whisper small / large-v3-turbo (ggml) | [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | MIT | Downloaded by the script only |
+| Kotoba-Whisper v2.0 (ggml) | [kotoba-tech/kotoba-whisper-v2.0-ggml](https://huggingface.co/kotoba-tech/kotoba-whisper-v2.0-ggml) | Apache-2.0 | Downloaded by the script only |
+
 ---
 
 ## License texts
