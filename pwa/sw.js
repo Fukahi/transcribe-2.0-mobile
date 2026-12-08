@@ -2,7 +2,7 @@
 // Network-first for lightweight HTML/JS/CSS (always picks up updates in 1 reload when online,
 // falls back to Cache Storage when offline); Cache-first for the 14 MB immutable WASM binary.
 
-const CACHE_NAME = "offline-transcribe-pwa-v7";
+const CACHE_NAME = "offline-transcribe-pwa-v8";
 const APP_SHELL = [
   "./",
   "./index.html",

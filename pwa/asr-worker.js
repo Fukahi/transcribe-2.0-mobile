@@ -58,6 +58,7 @@ if (self.name === "em-pthread") {
     } catch {}
 
     mod.FS_createDataFile("/models", fileName, bytes, true, true);
+    bytesBuffer = null;
 
     let threads = Math.max(1, Math.min(8, nThreads | 0));
     if (threads > 1 && typeof mod.prewarmPthreads === "function") {
@@ -104,7 +105,7 @@ if (self.name === "em-pthread") {
     const msg = ev.data || {};
     try {
       if (msg.type === "loadModel") {
-        await openModel(msg.modelKey, msg.fileName, msg.buffer, msg.threads || 4);
+        await openModel(msg.modelKey, msg.fileName, msg.buffer, msg.threads || 1);
         return;
       }
 

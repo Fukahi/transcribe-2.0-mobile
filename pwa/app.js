@@ -74,10 +74,18 @@ function loadSettings() {
   };
   try {
     const saved = JSON.parse(localStorage.getItem("ot_settings") || "{}");
-    // Migrate previous v1-v6 default (4 threads + liveStreaming) on mobile once
-    if (localStorage.getItem("ot_settings_v7") !== "1") {
-      localStorage.setItem("ot_settings_v7", "1");
-      return { ...def, language: saved.language || "ja", modelKey: saved.modelKey || "Q4_K" };
+    // Migrate v1-v7 settings: force threads=1 & liveStreaming=false and PERSIST to localStorage
+    if (localStorage.getItem("ot_settings_v8") !== "1") {
+      const migrated = {
+        ...def,
+        language: saved.language || "ja",
+        modelKey: saved.modelKey || "Q4_K",
+        liveStreaming: false,
+        threads: 1
+      };
+      localStorage.setItem("ot_settings", JSON.stringify(migrated));
+      localStorage.setItem("ot_settings_v8", "1");
+      return migrated;
     }
     return { ...def, ...saved };
   } catch {
@@ -957,10 +965,11 @@ async function stopAndSaveRecording() {
   }
 
   const inferStart = performance.now();
+  const audioSec = (pcm.length / TARGET_SR).toFixed(1);
   const updateFinalizingLabel = () => {
     const sec = ((performance.now() - inferStart) / 1000).toFixed(1);
     const th = appState.activeThreads || appState.settings.threads;
-    $("finalizingLabel").textContent = `WASM で文字起こし中... (${th}スレッド · ${sec}s)`;
+    $("finalizingLabel").textContent = `WASM 文字起こし中 (${th}スレッド · 音声${audioSec}s · ${sec}s)`;
   };
   updateFinalizingLabel();
   clearInterval(appState.finalizingTimerId);
@@ -1159,7 +1168,7 @@ function syncSettingsUi() {
   if (diag) {
     const coi = window.crossOriginIsolated ? "ON" : "OFF";
     const th = appState.activeThreads ? `${appState.activeThreads}スレッド稼働中` : "未読込";
-    diag.textContent = `オフライン文字起こし PWA (v7) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
+    diag.textContent = `オフライン文字起こし PWA (v8) · COI:${coi} · WASM:${th} · Cohere Transcribe 2.0 Nano`;
   }
 }
 
