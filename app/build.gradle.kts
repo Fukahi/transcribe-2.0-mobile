@@ -23,7 +23,8 @@ android {
 
         externalNativeBuild {
             cmake {
-                cppFlags += listOf("-std=c++17", "-O3")
+                cFlags += listOf("-O3", "-DNDEBUG")
+                cppFlags += listOf("-std=c++17", "-O3", "-DNDEBUG")
                 arguments += listOf(
                     "-DANDROID_STL=c++_shared",
                     "-DTRANSCRIBE_BUILD_SHARED=OFF",

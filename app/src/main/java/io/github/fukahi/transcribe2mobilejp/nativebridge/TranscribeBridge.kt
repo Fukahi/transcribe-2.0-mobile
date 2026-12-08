@@ -32,6 +32,7 @@ object TranscribeBridge {
     external fun nativeVersion(): String
     external fun nativeInitModel(modelPath: String, threads: Int): Boolean
     external fun nativeReleaseModel()
+    external fun nativeCancelTranscribe()
     external fun nativeTranscribe(
         pcm: FloatArray,
         lang: String,

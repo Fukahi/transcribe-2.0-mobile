@@ -327,8 +327,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun discardRecording() {
-        // Invalidate generation immediately so any in-flight streaming inference is ignored
+        // Invalidate generation and abort any in-flight streaming inference immediately
         recordingGeneration.incrementAndGet()
+        TranscribeBridge.nativeCancelTranscribe()
         timerJob?.cancel()
         timerJob = null
         captureController.stopAndSnapshot()
@@ -345,8 +346,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun stopAndSaveRecording() {
         if (_uiState.value.activeRecording.isFinalizing) return
         val finishedGen = recordingGeneration.get()
-        // Advance generation so no further streaming chunks can mutate committedSegments
+        // Advance generation and cancel any in-flight partial inference so final pass starts immediately
         recordingGeneration.incrementAndGet()
+        TranscribeBridge.nativeCancelTranscribe()
         timerJob?.cancel()
         timerJob = null
 

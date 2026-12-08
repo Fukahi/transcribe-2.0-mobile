@@ -2,6 +2,7 @@
 #include <android/log.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +31,11 @@ std::mutex g_asr_mutex;
 transcribe_model* g_asr_model = nullptr;
 transcribe_session* g_asr_session = nullptr;
 int g_asr_threads = 4;
+std::atomic<bool> g_asr_abort{false};
+
+bool asr_abort_callback(void* /*user_data*/) {
+    return g_asr_abort.load(std::memory_order_relaxed);
+}
 
 std::mutex g_vad_mutex;
 transcribe_model* g_vad_model = nullptr;
@@ -171,6 +177,7 @@ Java_io_github_fukahi_transcribe2mobilejp_nativebridge_TranscribeBridge_nativeIn
             g_asr_model = nullptr;
             return JNI_FALSE;
         }
+        transcribe_set_abort_callback(g_asr_session, asr_abort_callback, nullptr);
 
         LOGI("Loaded ASR model (arch=%s, threads=%d)",
              transcribe_model_arch_string(g_asr_model),
@@ -197,6 +204,12 @@ Java_io_github_fukahi_transcribe2mobilejp_nativebridge_TranscribeBridge_nativeRe
         transcribe_model_free(g_asr_model);
         g_asr_model = nullptr;
     }
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_fukahi_transcribe2mobilejp_nativebridge_TranscribeBridge_nativeCancelTranscribe(
+        JNIEnv* /*env*/, jobject /*thiz*/) {
+    g_asr_abort.store(true, std::memory_order_relaxed);
 }
 
 JNIEXPORT jstring JNICALL
@@ -237,6 +250,7 @@ Java_io_github_fukahi_transcribe2mobilejp_nativebridge_TranscribeBridge_nativeTr
         if (!g_asr_session) {
             return utf8_to_jstring(env, error_json("ASR model is not loaded"));
         }
+        g_asr_abort.store(false, std::memory_order_relaxed);
 
         transcribe_run_params params{};
         transcribe_run_params_init(&params);

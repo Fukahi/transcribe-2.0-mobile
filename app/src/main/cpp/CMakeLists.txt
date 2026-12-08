@@ -4,6 +4,19 @@ project(transcribe_jni LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# Force -O3 optimization + ARMv8.2-a dotprod/fp16 SIMD even in Android debug builds.
+# Without this, AGP compiles ggml C kernels at -O0 (~30-60x slower on device).
+string(REPLACE "-O0" "-O3" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
+string(REPLACE "-O0" "-O3" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+set(CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG} -O3 -DNDEBUG")
+set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O3 -DNDEBUG")
+set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -O3 -DNDEBUG")
+set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -DNDEBUG")
+add_compile_options(-O3)
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    add_compile_options(-march=armv8.2-a+dotprod+fp16)
+endif()
+
 # Static build of transcribe.cpp + ggml linked into a single libtranscribe_jni.so
 set(TRANSCRIBE_BUILD_SHARED    OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_BUILD_TESTS     OFF CACHE BOOL "" FORCE)
