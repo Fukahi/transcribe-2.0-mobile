@@ -1,17 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Acoustic Studio: geometric 3-bar emerald wave emblem (inside the 66dp safe zone) -->
-    <path
-        android:fillColor="#2EE6A6"
-        android:pathData="M30,44 h10 a5,5 0 0 1 5,5 v10 a5,5 0 0 1 -5,5 h-10 a5,5 0 0 1 -5,-5 v-10 a5,5 0 0 1 5,-5 z" />
-    <path
-        android:fillColor="#2EE6A6"
-        android:pathData="M49,32 h10 a5,5 0 0 1 5,5 v34 a5,5 0 0 1 -5,5 h-10 a5,5 0 0 1 -5,-5 v-34 a5,5 0 0 1 5,-5 z" />
-    <path
-        android:fillColor="#2EE6A6"
-        android:pathData="M68,40 h10 a5,5 0 0 1 5,5 v18 a5,5 0 0 1 -5,5 h-10 a5,5 0 0 1 -5,-5 v-18 a5,5 0 0 1 5,-5 z" />
-</vector>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_launcher_artwork"
+    android:inset="0dp" />
