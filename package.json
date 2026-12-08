@@ -1,0 +1,12 @@
+{
+  "name": "transcribe-2.0-mobile-jp",
+  "private": true,
+  "description": "Dev scripts for the PWA (no runtime dependencies). The Android app is built with Gradle.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node --test tests/pwa-utils.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

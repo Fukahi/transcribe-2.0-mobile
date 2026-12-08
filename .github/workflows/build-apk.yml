@@ -4,6 +4,18 @@ on:
   push:
     branches: [ main ]
     tags: [ "v*" ]
+  pull_request:
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "gradlew"
+      - "gradlew.bat"
+      - "LICENSE"
+      - "NOTICE"
+      - "THIRD_PARTY_NOTICES.md"
+      - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
 permissions:
@@ -60,13 +72,11 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0" >/dev/null
 
-      - name: Set up Gradle
+      - name: Set up Gradle (uses the checked-in wrapper; validates gradle-wrapper.jar)
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-        with:
-          gradle-version: 8.11.1
 
       - name: Build Debug Preview APK (arm64-v8a)
-        run: gradle assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Verify native ELF hardening (RELRO / BIND_NOW / NX)
         run: |
@@ -141,10 +151,8 @@ jobs:
             "platforms;android-35" \
             "build-tools;35.0.0" >/dev/null
 
-      - name: Set up Gradle
+      - name: Set up Gradle (uses the checked-in wrapper; validates gradle-wrapper.jar)
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-        with:
-          gradle-version: 8.11.1
 
       - name: Build Signed Release APK
         env:
@@ -157,7 +165,7 @@ jobs:
           trap 'rm -f "${KEYSTORE_TMP}"' EXIT
           echo "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_TMP}"
           export RELEASE_KEYSTORE_PATH="${KEYSTORE_TMP}"
-          gradle assembleRelease --stacktrace
+          ./gradlew assembleRelease --stacktrace
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
@@ -169,4 +177,7 @@ jobs:
           files: |
             dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
             dist/SHA256SUMS.txt
+            LICENSE
+            NOTICE
+            THIRD_PARTY_NOTICES.md
           generate_release_notes: true

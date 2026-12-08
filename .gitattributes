@@ -1,0 +1,11 @@
+# Normalize line endings; keep shell scripts LF and Windows batch files CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+gradlew text eol=lf
+
+# Binary assets
+*.jar binary
+*.webp binary
+*.png binary
+*.wasm binary
+*.gguf binary
