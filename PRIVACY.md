@@ -4,7 +4,7 @@
 
 対象: 「オフライン文字起こし」（Transcribe 2.0 Mobile JP）の Android アプリと、GitHub Pages で公開しているブラウザ版（PWA, https://fukahi.github.io/transcribe-2.0-mobile-jp/ ）
 
-最終更新日: 2026 年 12 月 9 日
+最終更新日: 2026 年 12 月 8 日
 
 ## 要点
 
@@ -22,7 +22,7 @@
 | 文字起こし結果・タイトル・発話区間など | アプリ専用の保存領域 | ブラウザの IndexedDB |
 | アプリの設定 | アプリ専用の保存領域 | ブラウザの localStorage |
 | 音声認識モデル | アプリ専用の保存領域 | ブラウザの OPFS または Cache Storage |
-| 音声ファイル取り込み中の一時ファイル | キャッシュ領域（処理後に削除） | — |
+| 音声ファイル取り込み中の一時ファイル（ファイルを直接読めない場合だけ作成） | キャッシュ領域（処理後に削除） | — |
 | アプリ本体のファイル | — | Service Worker のキャッシュ（オフラインで開くため） |
 
 Android アプリのデータは、Google のクラウドバックアップとデバイス間のデータ転送の対象から除外しています。
@@ -35,7 +35,7 @@ Android アプリのデータは、Google のクラウドバックアップと�
 | Hugging Face（配信用の CDN を含む） | 利用者がモデルのダウンロードを選んだとき（Android・ブラウザ版とも） | IP アドレスなどの一般的なアクセス情報 |
 
 - どちらの通信でも、音声や文字起こし結果は送りません。
-- Android アプリは、Hugging Face のドメインに HTTPS で接続する場合にだけダウンロードを許可しています。
+- Android アプリは、Hugging Face のドメイン（およびそこから転送される配信用 CDN）に HTTPS で接続する場合にだけダウンロードを許可しています。
 - 各社が受け取った情報は、それぞれのプライバシーポリシーに従って扱われます: [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) / [Hugging Face Privacy Policy](https://huggingface.co/privacy)
 - APK を GitHub Releases からダウンロードするときも、GitHub のプライバシーステートメントが適用されます。
 
@@ -85,7 +85,7 @@ Android 13 以降では、コピーした内容がクリップボードのプレ
 
 Applies to: the "オフライン文字起こし" (Transcribe 2.0 Mobile JP) Android app and the browser version (PWA) published on GitHub Pages at https://fukahi.github.io/transcribe-2.0-mobile-jp/
 
-Last updated: December 9, 2026
+Last updated: December 8, 2026
 
 ### Summary
 
@@ -103,7 +103,7 @@ The following data stays on your device and is never sent to the developer or an
 | Transcripts, titles, speech segments | App-private storage | IndexedDB |
 | App settings | App-private storage | localStorage |
 | Speech recognition models | App-private storage | OPFS or Cache Storage |
-| Temporary files while importing audio | Cache directory (deleted after processing) | — |
+| Temporary files while importing audio (only created when the file cannot be read directly) | Cache directory (deleted after processing) | — |
 | App files | — | Service Worker cache (for offline use) |
 
 Android app data is excluded from Google cloud backup and device-to-device transfer.
@@ -116,7 +116,7 @@ Android app data is excluded from Google cloud backup and device-to-device trans
 | Hugging Face (including its CDN) | When you choose to download a model (Android and browser) | Standard access information such as IP address |
 
 - Neither connection sends audio or transcripts.
-- The Android app only allows model downloads over HTTPS from Hugging Face domains.
+- The Android app only allows model downloads over HTTPS from Hugging Face domains (and the CDN hosts they redirect to).
 - Each company handles the information it receives under its own policy: [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) / [Hugging Face Privacy Policy](https://huggingface.co/privacy)
 - Downloading the APK from GitHub Releases is also covered by GitHub's privacy statement.
 
