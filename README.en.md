@@ -50,6 +50,7 @@ no audio is sent to the cloud and no account is needed. The UI is in Japanese an
 - The only network traffic is downloading model files from Hugging Face, and every downloaded file is verified with SHA-256.
 - On Android, app data is excluded from cloud backup and device-to-device transfer (`allowBackup="false"`).
 - No analytics, advertising or tracking SDKs.
+- See the [privacy policy](PRIVACY.md#english) for details, including the access information GitHub Pages receives when you open the browser version.
 
 ## Requirements
 
@@ -183,6 +184,12 @@ npm test   # unit tests for the PWA's VAD / silence trimming (Node.js 20+, no de
 
 Issues and pull requests are welcome, in English or Japanese. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
 and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
+
+## Disclaimer
+
+- This software is provided "AS IS" under the Apache License 2.0, without warranties or conditions of any kind. The developer is not liable for any damages arising from its use (see sections 7 and 8 of the [LICENSE](LICENSE)).
+- Transcripts can contain errors. Always check against the original audio when accuracy matters, for example in medical, legal or journalistic use.
+- When recording or transcribing other people, follow the applicable laws and etiquette, such as getting their consent.
 
 ## License and acknowledgements
 

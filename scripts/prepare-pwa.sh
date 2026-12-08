@@ -5,7 +5,7 @@
 #      128 MiB initial heap; built by .github/workflows/build-wasm.yml from CrispStrobe/CrispASR
 #      commit 328e046a and published as an immutable release asset), verify every SHA-256,
 #      copy it to pwa/wasm/ and apply scripts/patch-libwhisper.py.
-#   2. Copy LICENSE / NOTICE / THIRD_PARTY_NOTICES.md next to the site.
+#   2. Copy LICENSE / NOTICE / THIRD_PARTY_NOTICES.md / PRIVACY.md next to the site.
 #   3. Generate the PNG app icons referenced by manifest.webmanifest and sw.js (needs Pillow).
 #
 # Usage: scripts/prepare-pwa.sh            (run from anywhere; re-running is safe)
@@ -50,8 +50,8 @@ cp "${src}/libwhisper.js" "${src}/libwhisper.wasm" "${src}/LICENSE" "${src}/THIR
 python3 scripts/patch-libwhisper.py pwa/wasm/libwhisper.js
 ls -lh pwa/wasm/
 
-echo "==> Copying license notices"
-cp LICENSE NOTICE THIRD_PARTY_NOTICES.md pwa/
+echo "==> Copying license notices and privacy policy"
+cp LICENSE NOTICE THIRD_PARTY_NOTICES.md PRIVACY.md pwa/
 
 echo "==> Generating PNG app icons from icon.webp"
 python3 - <<'PY'

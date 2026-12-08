@@ -10,6 +10,7 @@ on:
       - "LICENSE"
       - "NOTICE"
       - "THIRD_PARTY_NOTICES.md"
+      - "PRIVACY.md"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
@@ -33,7 +34,7 @@ jobs:
         run: python3 -c "import PIL" 2>/dev/null || sudo apt-get install -y python3-pil
 
       # Fetches and SHA-256-verifies the CrispASR WASM runtime, patches libwhisper.js,
-      # copies the license notices and generates the PNG icons (same script as local dev).
+      # copies the license notices / privacy policy and generates the PNG icons (same script as local dev).
       - name: Prepare PWA (WASM runtime, license notices, icons)
         run: scripts/prepare-pwa.sh
 
