@@ -1,9 +1,13 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
 import android.app.Application
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.fukahi.transcribe2mobilejp.audio.AudioCaptureController
+import io.github.fukahi.transcribe2mobilejp.audio.AudioDecodeException
+import io.github.fukahi.transcribe2mobilejp.audio.AudioFileDecoder
 import io.github.fukahi.transcribe2mobilejp.audio.AudioPlayerController
 import io.github.fukahi.transcribe2mobilejp.audio.PlaybackState
 import io.github.fukahi.transcribe2mobilejp.audio.RecordingForegroundService
@@ -17,10 +21,13 @@ import io.github.fukahi.transcribe2mobilejp.data.VadSpan
 import io.github.fukahi.transcribe2mobilejp.data.WordStamp
 import io.github.fukahi.transcribe2mobilejp.model.DownloadProgress
 import io.github.fukahi.transcribe2mobilejp.model.ModelManager
+import io.github.fukahi.transcribe2mobilejp.nativebridge.NativeTranscribeResponse
 import io.github.fukahi.transcribe2mobilejp.nativebridge.TranscribeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +36,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -57,6 +66,27 @@ data class ActiveRecordingState(
     val partialText: String = ""
 )
 
+enum class ImportStage(val label: String) {
+    DECODING("音声をデコード中..."),
+    LOADING_MODEL("モデルを読み込み中..."),
+    TRANSCRIBING("文字起こし中...")
+}
+
+data class ImportProgress(
+    val fileName: String,
+    val stage: ImportStage
+)
+
+private data class AsrOutcome(
+    val ok: Boolean,
+    val text: String,
+    val words: List<WordStamp>,
+    val spans: List<VadSpan>,
+    val language: String,
+    val inferenceMs: Long,
+    val error: String?
+)
+
 data class MainUiState(
     val screen: AppScreen = AppScreen.Home,
     val searchQuery: String = "",
@@ -68,6 +98,7 @@ data class MainUiState(
     val downloadProgress: DownloadProgress = DownloadProgress(),
     val activeRecording: ActiveRecordingState = ActiveRecordingState(),
     val retranscribingId: String? = null,
+    val importing: ImportProgress? = null,
     val showSettings: Boolean = false,
     val statusMessage: String? = null
 )
@@ -91,6 +122,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var timerJob: Job? = null
     private var downloadJob: Job? = null
+    private var importJob: Job? = null
+    private var modelLoadJob: Job? = null
 
     private val streamLock = Any()
     private val prerollBuffer = ArrayList<Float>()
@@ -116,6 +149,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             loadNativeModels(settings.selectedQuant, settings.threads)
         }
     }
+
+    fun isModelCached(quant: ModelQuant): Boolean =
+        modelManager.isModelDownloaded(quant) && modelManager.isVadDownloaded()
 
     fun refreshDownloadedSet() {
         val downloaded = ModelQuant.entries.filter { modelManager.isModelDownloaded(it) }.toSet()
@@ -155,8 +191,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshDownloadedSet()
     }
 
-    private fun loadNativeModels(quant: ModelQuant, threads: Int) {
-        viewModelScope.launch {
+    private fun loadNativeModels(quant: ModelQuant, threads: Int): Job {
+        val job = viewModelScope.launch {
             _uiState.update { it.copy(modelLoading = true) }
             val result = withContext(inferenceDispatcher) {
                 // Cryptographically verify cached models before passing to native ggml
@@ -191,6 +227,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+        modelLoadJob = job
+        return job
     }
 
     fun updateSearchQuery(q: String) {
@@ -237,6 +275,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startRecording() {
+        if (_uiState.value.importing != null) {
+            _uiState.update { it.copy(statusMessage = "音声インポート中は録音を開始できません") }
+            return
+        }
         if (!_uiState.value.modelReady) {
             val quant = _uiState.value.settings.selectedQuant
             if (!modelManager.isModelDownloaded(quant)) {
@@ -345,7 +387,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopAndSaveRecording() {
         if (_uiState.value.activeRecording.isFinalizing) return
-        val finishedGen = recordingGeneration.get()
         // Advance generation and cancel any in-flight partial inference so final pass starts immediately
         recordingGeneration.incrementAndGet()
         TranscribeBridge.nativeCancelTranscribe()
@@ -369,8 +410,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val fallbackCommitted = synchronized(streamLock) {
-            val txt = committedSegments.joinToString("")
-            txt
+            committedSegments.joinToString("")
         }
         resetStreamingBuffers()
 
@@ -383,86 +423,282 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val id = UUID.randomUUID().toString()
             val wavFile = store.newWavFile(id)
             val durationMs = (count.toLong() * 1000L) / WavUtil.SAMPLE_RATE
+            val createdAt = active.startedAtMs.takeIf { it > 0 } ?: System.currentTimeMillis()
 
-            val savedResult = withContext(inferenceDispatcher) {
-                runCatching {
-                    WavUtil.writePcm16Wav(wavFile, pcmShorts, count)
-                    val pcmFloat = FloatArray(count) { i -> pcmShorts[i] / 32768.0f }
-
-                    val rawSegs = TranscribeBridge.nativeVadSegments(pcmFloat)
-                    val spans = mutableListOf<VadSpan>()
-                    var i = 0
-                    while (i + 1 < rawSegs.size) {
-                        val s = (rawSegs[i].toFloat() / count).coerceIn(0f, 1f)
-                        val e = (rawSegs[i + 1].toFloat() / count).coerceIn(s, 1f)
-                        if (e - s > 0.004f) {
-                            spans.add(VadSpan(s, e))
-                        }
-                        i += 2
-                    }
-
-                    val t0 = System.nanoTime()
-                    val res = TranscribeBridge.transcribe(
-                        pcm = pcmFloat,
-                        lang = settings.language,
-                        cleanStyle = settings.cleanStyle,
-                        withWords = true
-                    )
-                    val inferMs = (System.nanoTime() - t0) / 1_000_000L
-
-                    val finalText = if (res.ok && res.text.isNotBlank()) res.text.trim() else fallbackCommitted
-                    val words = if (res.ok) {
-                        res.words.map { WordStamp(it.t, it.s, it.e) }
-                    } else emptyList()
-
-                    RecordingItem(
-                        id = id,
-                        title = active.title.ifBlank { TimeFormatters.defaultTitle(active.startedAtMs) },
-                        createdAtMs = active.startedAtMs.takeIf { it > 0 } ?: System.currentTimeMillis(),
-                        durationMs = durationMs,
-                        wavPath = wavFile.absolutePath,
-                        transcript = finalText,
-                        words = words,
-                        vadSpans = spans,
-                        language = res.language.ifBlank { settings.language },
-                        cleanStyle = settings.cleanStyle,
-                        modelQuant = settings.selectedQuant.id,
-                        inferenceMs = inferMs
-                    )
-                }
+            // Step 1: the raw audio hits the disk first. Only a failure of THIS step may remove the file
+            // (it would be a truncated, unusable WAV). Nothing after this point may ever delete it.
+            val wavResult = withContext(Dispatchers.IO) {
+                runCatching { WavUtil.writePcm16Wav(wavFile, pcmShorts, count) }
             }
-
-            savedResult.onSuccess { savedItem ->
-                val updatedList = listOf(savedItem) + _uiState.value.recordings
-                val persisted = withContext(Dispatchers.IO) { store.saveRecordings(updatedList) }
-                if (persisted) {
-                    _uiState.update {
-                        it.copy(
-                            recordings = updatedList,
-                            activeRecording = ActiveRecordingState(),
-                            screen = AppScreen.Detail(savedItem.id)
-                        )
-                    }
-                } else {
-                    withContext(Dispatchers.IO) { store.deleteRecordingFile(savedItem) }
-                    _uiState.update {
-                        it.copy(
-                            activeRecording = ActiveRecordingState(),
-                            screen = AppScreen.Home,
-                            statusMessage = "録音データの保存に失敗しました（空き容量を確認してください）"
-                        )
-                    }
-                }
-            }.onFailure { err ->
+            if (wavResult.isFailure) {
                 runCatching { wavFile.delete() }
                 _uiState.update {
                     it.copy(
                         activeRecording = ActiveRecordingState(),
                         screen = AppScreen.Home,
-                        statusMessage = "録音の保存に失敗しました: ${err.message ?: finishedGen}"
+                        statusMessage = "録音の保存に失敗しました: ${wavResult.exceptionOrNull()?.message ?: "WAV 書き込みエラー"}"
                     )
                 }
+                return@launch
             }
+
+            // Step 2: register the recording immediately (with the live-streaming text as provisional transcript)
+            // so a transcription error/crash can never leave an orphaned or lost recording.
+            val provisional = RecordingItem(
+                id = id,
+                title = active.title.ifBlank { TimeFormatters.defaultTitle(createdAt) },
+                createdAtMs = createdAt,
+                durationMs = durationMs,
+                wavPath = wavFile.absolutePath,
+                transcript = fallbackCommitted,
+                language = settings.language,
+                cleanStyle = settings.cleanStyle,
+                modelQuant = settings.selectedQuant.id
+            )
+            val withProvisional = listOf(provisional) + _uiState.value.recordings
+            // The in-memory list is the source of truth: even if this write fails, the entry stays visible and
+            // is persisted by the next successful saveRecordings().
+            val provisionalPersisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
+            _uiState.update { it.copy(recordings = withProvisional) }
+
+            // Step 3: final transcription. Any failure here keeps the WAV and the provisional entry.
+            val asr = withContext(inferenceDispatcher) {
+                runAsrBlocking(FloatArray(count) { i -> pcmShorts[i] / 32768.0f }, settings)
+            }
+
+            val finalItem = if (asr.ok || asr.spans.isNotEmpty()) {
+                provisional.copy(
+                    transcript = if (asr.ok && asr.text.isNotBlank()) asr.text else fallbackCommitted,
+                    words = if (asr.ok) asr.words else emptyList(),
+                    vadSpans = asr.spans,
+                    language = if (asr.ok) asr.language.ifBlank { settings.language } else settings.language,
+                    inferenceMs = if (asr.ok) asr.inferenceMs else 0L
+                )
+            } else provisional
+
+            val finalList = _uiState.value.recordings.map { if (it.id == id) finalItem else it }
+            val persisted = withContext(Dispatchers.IO) { store.saveRecordings(finalList) }
+
+            val message = when {
+                !persisted && !provisionalPersisted ->
+                    "録音データの一覧保存に失敗しました（空き容量を確認してください）。録音は端末内に保持されています"
+                !asr.ok && finalItem.transcript.isBlank() ->
+                    "文字起こしに失敗しましたが録音は保存されました。詳細画面の「再変換」で再試行できます"
+                !asr.ok ->
+                    "最終文字起こしに失敗したため、リアルタイム結果を保存しました。「再変換」で再試行できます"
+                else -> null
+            }
+            _uiState.update {
+                it.copy(
+                    recordings = finalList,
+                    activeRecording = ActiveRecordingState(),
+                    screen = AppScreen.Detail(id),
+                    statusMessage = message ?: it.statusMessage
+                )
+            }
+        }
+    }
+
+    /** VAD spans + full transcription. Never throws: failures are reported in the returned outcome. Run on [inferenceDispatcher]. */
+    private fun runAsrBlocking(pcm: FloatArray, settings: AppSettings): AsrOutcome {
+        val spans = runCatching {
+            val rawSegs = TranscribeBridge.nativeVadSegments(pcm)
+            val out = mutableListOf<VadSpan>()
+            var i = 0
+            while (i + 1 < rawSegs.size) {
+                val s = (rawSegs[i].toFloat() / pcm.size).coerceIn(0f, 1f)
+                val e = (rawSegs[i + 1].toFloat() / pcm.size).coerceIn(s, 1f)
+                if (e - s > 0.004f) out.add(VadSpan(s, e))
+                i += 2
+            }
+            out.toList()
+        }.getOrDefault(emptyList())
+
+        val t0 = System.nanoTime()
+        val res = runCatching {
+            TranscribeBridge.transcribe(
+                pcm = pcm,
+                lang = settings.language,
+                cleanStyle = settings.cleanStyle,
+                withWords = true
+            )
+        }.getOrElse { NativeTranscribeResponse(ok = false, error = it.message ?: "transcribe error") }
+        val inferMs = (System.nanoTime() - t0) / 1_000_000L
+
+        return AsrOutcome(
+            ok = res.ok,
+            text = if (res.ok) res.text.trim() else "",
+            words = if (res.ok) res.words.map { WordStamp(it.t, it.s, it.e) } else emptyList(),
+            spans = spans,
+            language = res.language,
+            inferenceMs = inferMs,
+            error = res.error
+        )
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Offline audio file import (file picker / ACTION_SEND / ACTION_VIEW)
+    // ------------------------------------------------------------------------------------
+
+    fun importAudioUri(uri: Uri) {
+        val st = _uiState.value
+        val reject: (String) -> Unit = { msg -> _uiState.update { it.copy(statusMessage = msg) } }
+        when {
+            uri.scheme != ContentResolver.SCHEME_CONTENT ->
+                return reject("このファイルは取り込めません（content:// の音声のみ対応）")
+            st.screen is AppScreen.Recording || st.activeRecording.isFinalizing ->
+                return reject("録音中は音声ファイルをインポートできません")
+            st.importing != null || importJob?.isActive == true ->
+                return reject("別の音声ファイルをインポート中です")
+            st.retranscribingId != null ->
+                return reject("再文字起こしの完了後にインポートしてください")
+        }
+
+        playerController.stop()
+        _uiState.update {
+            it.copy(
+                importing = ImportProgress(
+                    fileName = uri.lastPathSegment?.substringAfterLast('/')?.take(AudioFileDecoder.MAX_TITLE_CHARS)
+                        ?: "音声ファイル",
+                    stage = ImportStage.DECODING
+                )
+            )
+        }
+        importJob = viewModelScope.launch { runImport(uri) }
+    }
+
+    fun cancelImport() {
+        if (_uiState.value.importing == null) return
+        importJob?.cancel()
+        TranscribeBridge.nativeCancelTranscribe()
+    }
+
+    private fun setImportStage(stage: ImportStage, title: String? = null) {
+        _uiState.update { s ->
+            val cur = s.importing ?: return@update s
+            s.copy(importing = cur.copy(fileName = title ?: cur.fileName, stage = stage))
+        }
+    }
+
+    private suspend fun runImport(uri: Uri) {
+        val id = UUID.randomUUID().toString()
+        var wavFile: File? = null
+        var itemRegistered = false
+        try {
+            val now = System.currentTimeMillis()
+            val title = withContext(Dispatchers.IO) { AudioFileDecoder.displayTitle(appContext, uri, now) }
+            setImportStage(ImportStage.DECODING, title)
+
+            // 1) Decode (offline, platform codecs only) + write UUID-confined WAV BEFORE any transcription.
+            val file = store.newWavFile(id)
+            wavFile = file
+            val count = withContext(Dispatchers.IO) {
+                val ctx = currentCoroutineContext()
+                val pcm = AudioFileDecoder.decodeToMono16k(appContext, uri) { ctx.ensureActive() }
+                if (pcm.size < WavUtil.SAMPLE_RATE / 5) {
+                    throw AudioDecodeException("音声が短すぎます（0.2秒未満）")
+                }
+                WavUtil.writePcm16Wav(file, pcm, pcm.size)
+                pcm.size
+            }
+            val durationMs = count.toLong() * 1000L / WavUtil.SAMPLE_RATE
+            val settings = _uiState.value.settings
+
+            val provisional = RecordingItem(
+                id = id,
+                title = title,
+                createdAtMs = now,
+                durationMs = durationMs,
+                wavPath = file.absolutePath,
+                language = settings.language,
+                cleanStyle = settings.cleanStyle,
+                modelQuant = settings.selectedQuant.id
+            )
+            val withProvisional = listOf(provisional) + _uiState.value.recordings
+            val persisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
+            // Keep it in memory even if the index write failed; the next successful save persists it.
+            itemRegistered = true
+            _uiState.update { it.copy(recordings = withProvisional) }
+            if (!persisted) {
+                _uiState.update { it.copy(statusMessage = "一覧の保存に失敗しました（空き容量を確認してください）") }
+            }
+
+            // 2) Make sure the ASR model is loaded (auto-load from disk if cached).
+            if (!_uiState.value.modelReady) {
+                val quant = settings.selectedQuant
+                if (modelManager.isModelDownloaded(quant) && modelManager.isVadDownloaded()) {
+                    setImportStage(ImportStage.LOADING_MODEL)
+                    val existing = modelLoadJob?.takeIf { it.isActive }
+                    (existing ?: loadNativeModels(quant, settings.threads)).join()
+                }
+            }
+            if (!_uiState.value.modelReady) {
+                _uiState.update {
+                    it.copy(
+                        importing = null,
+                        screen = AppScreen.Detail(id),
+                        statusMessage = "インポートしました。モデルの準備後、「再変換」で文字起こしできます"
+                    )
+                }
+                return
+            }
+
+            // 3) Transcribe from the saved WAV (streamed into floats) and update the entry.
+            setImportStage(ImportStage.TRANSCRIBING)
+            val asr = withContext(inferenceDispatcher) {
+                val pcm = AudioFileDecoder.readCanonicalWavAsFloats(file)
+                if (pcm.isEmpty()) {
+                    AsrOutcome(false, "", emptyList(), emptyList(), "", 0L, "wav read failed")
+                } else runAsrBlocking(pcm, settings)
+            }
+
+            val updated = provisional.copy(
+                transcript = if (asr.ok) asr.text else "",
+                words = if (asr.ok) asr.words else emptyList(),
+                vadSpans = asr.spans,
+                language = if (asr.ok) asr.language.ifBlank { settings.language } else settings.language,
+                inferenceMs = if (asr.ok) asr.inferenceMs else 0L
+            )
+            val current = _uiState.value.recordings
+            if (current.none { it.id == id }) {
+                // deleted by the user while transcribing
+                _uiState.update { it.copy(importing = null) }
+                return
+            }
+            val finalList = current.map { if (it.id == id) updated else it }
+            val saved = withContext(Dispatchers.IO) { store.saveRecordings(finalList) }
+            _uiState.update {
+                it.copy(
+                    recordings = finalList,
+                    importing = null,
+                    screen = AppScreen.Detail(id),
+                    statusMessage = when {
+                        !asr.ok -> "文字起こしに失敗しましたが音声は保存されました。「再変換」で再試行できます"
+                        !saved -> "文字起こし結果の保存に失敗しました"
+                        else -> "インポート完了 (${asr.inferenceMs} ms)"
+                    }
+                )
+            }
+        } catch (e: CancellationException) {
+            if (!itemRegistered) runCatching { wavFile?.delete() }
+            _uiState.update {
+                it.copy(
+                    importing = null,
+                    statusMessage = if (itemRegistered) {
+                        "インポートを中止しました（音声は保存済み。「再変換」で文字起こしできます）"
+                    } else "インポートを中止しました"
+                )
+            }
+            throw e
+        } catch (e: Throwable) {
+            // Only delete the WAV if it was never registered in the library
+            if (!itemRegistered) runCatching { wavFile?.delete() }
+            val msg = when (e) {
+                is AudioDecodeException -> e.message
+                is OutOfMemoryError -> "メモリ不足のためインポートできませんでした"
+                else -> "インポートに失敗しました: ${e.message ?: e.javaClass.simpleName}"
+            }
+            _uiState.update { it.copy(importing = null, statusMessage = msg) }
         }
     }
 
@@ -508,7 +744,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retranscribeRecording(id: String) {
-        if (!_uiState.value.modelReady || _uiState.value.retranscribingId != null) return
+        if (_uiState.value.retranscribingId != null) return
+        if (_uiState.value.importing != null) {
+            _uiState.update { it.copy(statusMessage = "インポート処理の完了後に再変換できます") }
+            return
+        }
+        if (!_uiState.value.modelReady) {
+            val quant = _uiState.value.settings.selectedQuant
+            if (modelManager.isModelDownloaded(quant) && !_uiState.value.modelLoading) {
+                loadNativeModels(quant, _uiState.value.settings.threads)
+                _uiState.update { it.copy(statusMessage = "モデルを読み込み中です。完了後にもう一度お試しください") }
+            } else {
+                _uiState.update { it.copy(statusMessage = "先に文字起こしモデルを準備してください") }
+            }
+            return
+        }
         val item = _uiState.value.recordings.firstOrNull { it.id == id } ?: return
         val settings = _uiState.value.settings
 

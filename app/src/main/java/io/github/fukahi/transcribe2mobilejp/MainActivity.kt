@@ -1,7 +1,9 @@
 package io.github.fukahi.transcribe2mobilejp
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -27,8 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import androidx.activity.viewModels
+import androidx.core.content.IntentCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.fukahi.transcribe2mobilejp.ui.AppScreen
 import io.github.fukahi.transcribe2mobilejp.ui.DetailScreen
 import io.github.fukahi.transcribe2mobilejp.ui.HomeScreen
@@ -40,6 +43,31 @@ import io.github.fukahi.transcribe2mobilejp.ui.theme.TranscribeTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val viewModel: MainViewModel by viewModels()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    /** ACTION_SEND (EXTRA_STREAM) and ACTION_VIEW (data) audio hand-off from other apps. */
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        // Do not re-import when the task is restored from Recents with its original launch intent
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val uri: Uri? = when (intent.action) {
+            Intent.ACTION_SEND ->
+                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
+        }
+        if (uri != null) {
+            viewModel.importAudioUri(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -47,9 +75,13 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(BgCanvas.toArgb())
         )
 
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
+        }
+
         setContent {
             TranscribeTheme {
-                val vm: MainViewModel = viewModel()
+                val vm = viewModel
                 val state by vm.uiState.collectAsState()
                 val playback by vm.playbackState.collectAsState()
                 val snackbarHostState = remember { SnackbarHostState() }
@@ -65,6 +97,27 @@ class MainActivity : ComponentActivity() {
                             snackbarHostState.showSnackbar("録音にはマイク権限が必要です")
                         }
                     }
+                }
+
+                val importLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri: Uri? ->
+                    if (uri != null) vm.importAudioUri(uri)
+                }
+
+                fun requestImport() {
+                    val quant = state.settings.selectedQuant
+                    if (!state.modelReady && !state.modelLoading && !state.downloadProgress.active &&
+                        !vm.isModelCached(quant)
+                    ) {
+                        scope.launch {
+                            snackbarHostState.showSnackbar("先に設定からモデルをダウンロードしてください")
+                        }
+                        return
+                    }
+                    importLauncher.launch(
+                        arrayOf("audio/*", "application/ogg", "video/3gpp", "video/webm")
+                    )
                 }
 
                 fun requestMicAndRecord() {
@@ -110,6 +163,8 @@ class MainActivity : ComponentActivity() {
                                 playback = playback,
                                 onSearchChange = vm::updateSearchQuery,
                                 onOpenSettings = { vm.setShowSettings(true) },
+                                onImportAudio = ::requestImport,
+                                onCancelImport = vm::cancelImport,
                                 onDownloadModel = { vm.downloadSelectedModel() },
                                 onStartRecord = ::requestMicAndRecord,
                                 onOpenRecording = vm::openDetail,

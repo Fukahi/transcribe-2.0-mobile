@@ -28,6 +28,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -75,6 +76,8 @@ fun HomeScreen(
     playback: PlaybackState,
     onSearchChange: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onImportAudio: () -> Unit,
+    onCancelImport: () -> Unit,
     onDownloadModel: () -> Unit,
     onStartRecord: () -> Unit,
     onOpenRecording: (String) -> Unit,
@@ -107,6 +110,8 @@ fun HomeScreen(
                 modelReady = state.modelReady,
                 modelLoading = state.modelLoading,
                 threads = state.settings.threads,
+                importEnabled = state.importing == null && !state.downloadProgress.active,
+                onImportAudio = onImportAudio,
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -133,6 +138,12 @@ fun HomeScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                state.importing?.let { imp ->
+                    item(key = "import_banner") {
+                        ImportProgressCard(progress = imp, onCancel = onCancelImport)
+                    }
+                }
+
                 // Model setup / download banner (only shown until ready)
                 if (!state.modelReady) {
                     item(key = "model_banner") {
@@ -230,7 +241,7 @@ fun HomeScreen(
             contentAlignment = Alignment.Center
         ) {
             RecordPillButton(
-                enabled = !state.downloadProgress.active && !state.modelLoading,
+                enabled = !state.downloadProgress.active && !state.modelLoading && state.importing == null,
                 onClick = onStartRecord
             )
         }
@@ -242,6 +253,8 @@ private fun StudioHeader(
     modelReady: Boolean,
     modelLoading: Boolean,
     threads: Int,
+    importEnabled: Boolean,
+    onImportAudio: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -283,6 +296,23 @@ private fun StudioHeader(
                 )
             }
         }
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(BgSurface)
+                .border(BorderStroke(1.dp, BorderHairline), RoundedCornerShape(13.dp))
+                .clickable(enabled = importEnabled, onClick = onImportAudio),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FileUpload,
+                contentDescription = "音声ファイルをインポート",
+                tint = if (importEnabled) AccentEmerald else TextMuted,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
                 .size(42.dp)
@@ -353,6 +383,64 @@ private fun StudioSearchBar(
                     modifier = Modifier.size(20.dp)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ImportProgressCard(
+    progress: ImportProgress,
+    onCancel: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = BgSurface,
+        border = BorderStroke(1.dp, BorderHairline)
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.FileUpload,
+                    contentDescription = null,
+                    tint = AccentEmerald,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = progress.fileName,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = progress.stage.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TextSecondary
+                    )
+                }
+                IconButton(onClick = onCancel) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "インポートを中止",
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 10.dp)
+                    .height(6.dp)
+                    .clip(CircleShape),
+                color = AccentEmerald,
+                trackColor = BgSurface2
+            )
         }
     }
 }
