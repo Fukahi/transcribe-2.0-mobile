@@ -1,4 +1,4 @@
-// Dedicated Web Worker running CrispASR v0.8.57 WebAssembly (cohere_v2), build v10.
+// Dedicated Web Worker running CrispASR v0.8.57 WebAssembly (cohere_v2), build v11.
 // Runs completely off the main thread so waveform/UI stays 60fps smooth.
 //
 // Uses the browser-safe "proxy-to-pthread-lowheap" build: inference runs on a proxied pthread
@@ -7,6 +7,12 @@
 //   1. Pool workers (self.name === "em-pthread") do ONLY importScripts(loader).
 //   2. Instantiate the module at TOP LEVEL, never from inside onmessage.
 // If the single-thread fallback build is deployed instead, the same worker uses the sync API.
+
+// v11 perf-flag audit (CrispASR v0.8.57 wasm-v0.8.57-browser, Q4_K, Japanese JSUT clips, Node harness):
+//   CRISPASR_COHERE_V2_STEP_CACHE / KSTEP=4 / CROSS_F16 / GRAPH_CACHE / FLASH / ENC_FLASH all produce
+//   byte-identical Japanese text, but none gave a reproducible speedup (median CPU/wall deltas were
+//   inside run-to-run noise), and CRISPASR_COHERE_V2_TIMESTAMPS does not exist in this binary.
+//   => no extra flags are enabled; the v11 speedups come from VAD trimming + utterance pre-transcription.
 
 "use strict";
 
@@ -21,7 +27,7 @@ if (self.name === "em-pthread") {
 }
 
 function main() {
-  const WORKER_BUILD = "v10";
+  const WORKER_BUILD = "v11";
   const MAX_THREADS = 4; // == PTHREAD_POOL_SIZE of the hosted WASM build
   let wasmModule = null;
   let initError = null;
