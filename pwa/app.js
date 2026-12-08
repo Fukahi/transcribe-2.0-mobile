@@ -266,6 +266,8 @@ const appState = {
   modelReady: false,
   modelBusy: false,
   booting: true,
+  splashPct: 5,
+  splashCreepId: null,
   activeThreads: 0,
   downloading: false,
   worker: null,
@@ -643,6 +645,9 @@ function ensureWorker() {
     const msg = ev.data || {};
     if (msg.type === "status") {
       if (!appState.modelReady) {
+        if (typeof msg.progress === "number") {
+          setSplashMeter(msg.progress, "モデルを読み込み中...", msg.progress >= 80 ? 96 : null);
+        }
         $("modelCardTitle").textContent = "モデルを準備中...";
         $("modelSpinnerLabel").textContent = msg.message;
         $("modelSpinnerRow").classList.remove("hidden");
@@ -660,8 +665,9 @@ function ensureWorker() {
         heapMiB: msg.heapMiB,
         stage: "model_ready"
       });
-      renderModelCard();
+      setSplashMeter(100, "モデルを読み込み中...");
       syncSettingsUi();
+      setTimeout(() => renderModelCard(), 180);
       return;
     }
     if (msg.type === "transcribeStage") {
@@ -793,12 +799,14 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
 
   appState.downloading = true;
   appState.modelReady = false;
+  appState.splashPct = Math.max(appState.splashPct, 12);
   renderModelCard();
-  syncBootSplash(true, null);
+  setSplashMeter(18, "モデルを読み込み中...", 36);
 
   try {
     let buffer = await readCachedModel(meta);
     if (buffer) {
+      setSplashMeter(40, "モデルを読み込み中...", 56);
       $("modelSpinnerLabel").textContent = "SHA-256 整合性を検証中...";
       const hash = await sha256Hex(buffer);
       if (hash !== meta.expectedSha256) {
@@ -808,6 +816,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
     }
 
     if (!buffer) {
+      setSplashMeter(0, "モデルをダウンロード中...");
       $("modelCardTitle").textContent = "モデルをダウンロード中...";
       $("modelSpinnerLabel").textContent = `${meta.label} を取得中...`;
       $("modelProgressWrap").classList.remove("hidden");
@@ -837,7 +846,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
           $("modelProgressBar").style.width = `${pct.toFixed(1)}%`;
           $("modelProgressText").textContent =
             `${(offset / 1048576).toFixed(1)} / ${(meta.expectedBytes / 1048576).toFixed(1)} MB`;
-          syncBootSplash(true, pct);
+          setSplashMeter(pct * 0.78, "モデルをダウンロード中...");
         }
       }
 
@@ -845,12 +854,14 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
         throw new Error(`ダウンロード不完全 (${offset} / ${meta.expectedBytes} bytes)`);
       }
 
+      setSplashMeter(80, "モデルを読み込み中...");
       $("modelSpinnerLabel").textContent = "SHA-256 整合性を検証中...";
       const hash = await sha256Hex(out.buffer);
       if (hash !== meta.expectedSha256) {
         throw new Error("モデルの SHA-256 検証に失敗しました");
       }
 
+      setSplashMeter(84, "モデルを読み込み中...");
       $("modelSpinnerLabel").textContent = "ブラウザ内オフライン領域へ保存中...";
       await saveCachedModel(meta, out.buffer);
       buffer = out.buffer;
@@ -860,7 +871,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
     appState.downloading = false;
     appState.modelBusy = true;
     renderModelCard();
-    syncBootSplash(true, null);
+    setSplashMeter(Math.max(appState.splashPct, 62), "モデルを読み込み中...", 76);
 
     const w = ensureWorker();
     w.postMessage(
@@ -1110,22 +1121,46 @@ function switchView(name) {
 
 function renderEnginePill() {}
 
-function syncBootSplash(visible, pct = null) {
+function stopSplashCreep() {
+  if (appState.splashCreepId) {
+    clearInterval(appState.splashCreepId);
+    appState.splashCreepId = null;
+  }
+}
+
+function setSplashMeter(pct, label = null, creepTo = null) {
+  stopSplashCreep();
+  const clamped = Math.max(0, Math.min(100, pct));
+  appState.splashPct = clamped === 0 ? 0 : Math.max(appState.splashPct, clamped);
+  syncBootSplash(true, appState.splashPct, label);
+  if (typeof creepTo === "number" && creepTo > appState.splashPct) {
+    appState.splashCreepId = setInterval(() => {
+      if (appState.modelReady || appState.splashPct >= creepTo - 0.3) {
+        stopSplashCreep();
+        return;
+      }
+      appState.splashPct += Math.max(0.35, (creepTo - appState.splashPct) * 0.09);
+      syncBootSplash(true, appState.splashPct, label);
+    }, 120);
+  }
+}
+
+function syncBootSplash(visible, pct = undefined, label = null) {
   const splash = $("bootSplash");
   if (!splash) return;
+  if (!visible) stopSplashCreep();
   splash.classList.toggle("is-hidden", !visible);
   const lbl = $("splashLabel");
-  if (lbl) {
-    lbl.textContent = typeof pct === "number" ? "モデルをダウンロード中..." : "モデルを読み込み中...";
-  }
+  if (lbl && label) lbl.textContent = label;
   const prog = $("splashProgress");
   if (!prog) return;
-  if (!visible || pct === null) {
+  if (!visible) {
     prog.classList.add("hidden");
   } else if (typeof pct === "number") {
     prog.classList.remove("hidden");
-    $("splashProgressFill").style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
-    $("splashPct").textContent = `${Math.round(pct)}%`;
+    const v = Math.max(0, Math.min(100, pct));
+    $("splashProgressFill").style.width = `${v.toFixed(1)}%`;
+    $("splashPct").textContent = `${Math.round(v)}%`;
   }
 }
 
@@ -1141,7 +1176,7 @@ function renderModelCard(errMsg = null) {
   }
   const loading = !errMsg && (appState.booting || appState.downloading || appState.modelBusy);
   if (loading) {
-    syncBootSplash(true, appState.downloading ? undefined : null);
+    syncBootSplash(true, appState.splashPct);
     card.classList.add("hidden");
     $("recordFab").disabled = true;
     return;
@@ -2075,7 +2110,8 @@ $("liveToggle").addEventListener("change", (e) => {
 });
 
 (async function boot() {
-  // Show setup card immediately on first paint (never block UI behind SW install)
+  // Show splash meter immediately on first paint
+  setSplashMeter(6, "モデルを読み込み中...", 15);
   syncSettingsUi();
   renderModelCard();
 
