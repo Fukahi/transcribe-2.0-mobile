@@ -8,6 +8,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.sqrt
 
 class AudioCaptureController {
+    companion object {
+        /** Live recording is buffered in RAM, so it stays capped at 60 minutes (imports go up to 120 min via disk). */
+        const val MAX_RECORDING_SAMPLES = WavUtil.SAMPLE_RATE * 60 * 60
+    }
+
     private val isRecording = AtomicBoolean(false)
     private val isPaused = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
@@ -99,12 +104,12 @@ class AudioCaptureController {
                 var hitLimit = false
                 val accepted: Int
                 synchronized(lock) {
-                    val remaining = WavUtil.MAX_SAMPLES - pcmSize
+                    val remaining = MAX_RECORDING_SAMPLES - pcmSize
                     accepted = minOf(read, remaining)
                     if (accepted > 0) {
                         if (pcmSize + accepted > pcmBuffer.size) {
                             val grown = minOf(
-                                WavUtil.MAX_SAMPLES,
+                                MAX_RECORDING_SAMPLES,
                                 maxOf(pcmBuffer.size + WavUtil.SAMPLE_RATE * 60, pcmSize + accepted)
                             )
                             pcmBuffer = pcmBuffer.copyOf(grown)
@@ -112,7 +117,7 @@ class AudioCaptureController {
                         System.arraycopy(frame, 0, pcmBuffer, pcmSize, accepted)
                         pcmSize += accepted
                     }
-                    if (pcmSize >= WavUtil.MAX_SAMPLES) {
+                    if (pcmSize >= MAX_RECORDING_SAMPLES) {
                         hitLimit = true
                     }
                 }

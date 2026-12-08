@@ -72,6 +72,19 @@
       </div>
 
       <main class="home-scroll">
+        <div id="importBanner" class="import-banner hidden" role="status" aria-live="polite">
+          <div class="import-banner-head">
+            <div class="import-banner-text">
+              <div id="importBannerName" class="import-banner-name">音声ファイル</div>
+              <div id="importBannerStage" class="import-banner-stage">デコード中...</div>
+            </div>
+            <button id="importBannerCancel" class="import-banner-cancel" type="button" aria-label="インポートを中止">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+          </div>
+          <div class="progress-track"><div id="importBannerBar" class="progress-fill indeterminate"></div></div>
+        </div>
+
         <div id="isolationWarn" class="banner warn hidden" role="alert">
           ブラウザの高速処理モードを有効にできませんでした。ページを再読み込みするか、最新の Chrome / Edge / Firefox で開いてください。
         </div>

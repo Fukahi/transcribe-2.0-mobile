@@ -28,7 +28,7 @@ set(TRANSCRIBE_VULKAN          OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_INSTALL         OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE                OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP                OFF CACHE BOOL "" FORCE)
-set(GGML_LLAMAFILE             OFF CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE             ON CACHE BOOL "" FORCE)
 
 set(TRANSCRIBE_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/transcribe.cpp")
 if(NOT EXISTS "${TRANSCRIBE_CPP_DIR}/CMakeLists.txt")

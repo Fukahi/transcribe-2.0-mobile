@@ -33,9 +33,11 @@ const TRIM_MIN_KEEP_S = 0.3;
 const TRIM_MIN_THRESHOLD = 0.012;
 const TRIM_MAX_THRESHOLD = 0.03; // never demand more than this: quiet speech must survive
 const PRE_MIN_SPEECH_MS = 1200;
-const PRE_MIN_SILENCE_MS = 700;
-const PRE_MAX_UNCOMMITTED_MS = 12000;
+const PRE_MIN_SILENCE_MS = 550;
+const PRE_MAX_UNCOMMITTED_MS = 10000;
 const TAIL_MIN_S = 0.25;
+const IMPORT_CHUNK_S = 180; // long imports are transcribed in 3-minute windows
+const IMPORT_MIN_TAIL_S = 2; // a shorter trailing window is merged into the previous one
 const AMP_BINS = 40;
 
 function frameRmsList(pcm, sampleRate, frameMs = VAD_FRAME_MS) {
@@ -122,6 +124,18 @@ function offsetSegments(segments, offsetCs) {
     t0: Number(s.t0 || 0) + offsetCs,
     t1: Number(s.t1 || 0) + offsetCs
   }));
+}
+
+// Split [0, total) into [start, end) windows of chunkSamples; a tiny tail is folded into the last window.
+function chunkRanges(total, chunkSamples, minTailSamples = IMPORT_MIN_TAIL_S * 16000) {
+  const out = [];
+  if (!(total > 0) || !(chunkSamples > 0)) return out;
+  for (let s = 0; s < total; s += chunkSamples) out.push([s, Math.min(total, s + chunkSamples)]);
+  if (out.length > 1 && out[out.length - 1][1] - out[out.length - 1][0] < minTailSamples) {
+    const tail = out.pop();
+    out[out.length - 1][1] = tail[1];
+  }
+  return out;
 }
 
 // Join utterance transcripts: no separator for CJK, a single space between ASCII word edges.
@@ -784,6 +798,116 @@ async function transcribeClean(pcm, lang, timeoutMs, baseOffsetCs = 0) {
 
 function transcribeTimeoutMs(audioSec) {
   return Math.max(90000, Math.round(30000 + audioSec * 4000));
+}
+
+// Transcribe a clip in 3-minute windows (each with VAD edge-trim), shifting timestamps onto the full
+// timeline. `prog` is filled incrementally so a cancel/failure still exposes completed chunks.
+function newChunkProgress() {
+  return { texts: [], segments: [], inferenceMs: 0, done: 0, total: 0, cancelled: false };
+}
+
+async function transcribeChunked(pcm, lang, prog, { onProgress, isCancelled } = {}) {
+  const ranges = chunkRanges(pcm.length, IMPORT_CHUNK_S * TARGET_SR);
+  prog.total = ranges.length;
+  for (let i = 0; i < ranges.length; i++) {
+    if (isCancelled && isCancelled()) {
+      prog.cancelled = true;
+      break;
+    }
+    if (onProgress) onProgress(i, ranges.length);
+    const [s, e] = ranges[i];
+    const res = await transcribeClean(
+      ranges.length === 1 ? pcm : pcm.subarray(s, e),
+      lang,
+      transcribeTimeoutMs((e - s) / TARGET_SR),
+      Math.round((s / TARGET_SR) * 100)
+    );
+    prog.texts.push(res.text);
+    for (const seg of res.segments) prog.segments.push(seg);
+    prog.inferenceMs += res.inferenceMs;
+    prog.done = i + 1;
+  }
+  if (onProgress && !prog.cancelled) onProgress(prog.total, prog.total);
+  return prog;
+}
+
+// Decode an audio Blob/File straight to mono 16 kHz Float32 with minimal peak RAM:
+// the AudioContext resamples to 16 kHz itself (when the browser allows), the encoded bytes are handed
+// over without a copy, and channels are mixed directly into the final buffer in one pass.
+async function decodeBlobTo16kMono(blob) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let ctx;
+  try {
+    ctx = new AudioCtx({ sampleRate: TARGET_SR });
+  } catch {
+    ctx = new AudioCtx(); // browser rejected a 16 kHz context: decode at native rate, downsample below
+  }
+  try {
+    const arr = await blob.arrayBuffer();
+    const decoded = await ctx.decodeAudioData(arr); // `arr` is consumed (no slice(0) duplicate)
+    const len = decoded.length;
+    const nch = decoded.numberOfChannels;
+    const chans = [];
+    for (let c = 0; c < nch; c++) chans.push(decoded.getChannelData(c));
+    const inv = 1 / nch;
+    if (decoded.sampleRate === TARGET_SR) {
+      if (nch === 1) return new Float32Array(chans[0]);
+      const out = new Float32Array(len);
+      for (let c = 0; c < nch; c++) {
+        const ch = chans[c];
+        for (let i = 0; i < len; i++) out[i] += ch[i] * inv;
+      }
+      return out;
+    }
+    const ratio = decoded.sampleRate / TARGET_SR;
+    const outLen = Math.floor(len / ratio);
+    const out = new Float32Array(outLen);
+    const mixAt = (idx) => {
+      let a = 0;
+      for (let c = 0; c < nch; c++) a += chans[c][idx];
+      return a * inv;
+    };
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const idx = Math.floor(pos);
+      const frac = pos - idx;
+      out[i] = mixAt(idx) * (1 - frac) + mixAt(Math.min(idx + 1, len - 1)) * frac;
+    }
+    return out;
+  } finally {
+    try {
+      await ctx.close();
+    } catch {}
+  }
+}
+
+// ---- Persistent import progress banner (#importBanner at the top of the home list) ----
+const importCtl = { active: false, cancelled: false };
+function showImportBanner(name, stage) {
+  importCtl.active = true;
+  importCtl.cancelled = false;
+  $("importBannerName").textContent = name;
+  $("importBannerCancel").disabled = false;
+  $("importBanner").classList.remove("hidden");
+  setImportBanner(stage, 0);
+}
+function setImportBanner(stage, pct) {
+  $("importBannerStage").textContent = stage;
+  const bar = $("importBannerBar");
+  if (pct == null) {
+    bar.classList.add("indeterminate");
+    bar.style.width = "";
+  } else {
+    bar.classList.remove("indeterminate");
+    bar.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+  }
+}
+function hideImportBanner() {
+  importCtl.active = false;
+  $("importBanner").classList.add("hidden");
+}
+function chunkStageLabel(done, total) {
+  return total > 1 ? `文字起こし中 (${Math.min(done + 1, total)}/${total})...` : "文字起こし中...";
 }
 
 async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
@@ -1715,24 +1839,21 @@ async function importAudioFile(file) {
     return;
   }
   appState.importing = true;
-  showToast("音声をデコード・文字起こし中...");
+  const title = file.name.replace(/\.[^.]+$/, "") || formatDefaultTitle(Date.now());
+  showImportBanner(file.name || title, "デコード中...");
+  setImportBanner("デコード中...", null);
+  const prog = newChunkProgress();
+  let item = null;
   try {
-    const arr = await file.arrayBuffer();
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
-    const decoded = await ctx.decodeAudioData(arr.slice(0));
-    const len = decoded.length;
-    const mono = new Float32Array(len);
-    for (let c = 0; c < decoded.numberOfChannels; c++) {
-      const ch = decoded.getChannelData(c);
-      for (let i = 0; i < len; i++) mono[i] += ch[i] / decoded.numberOfChannels;
+    const pcm = await decodeBlobTo16kMono(file);
+    if (importCtl.cancelled) {
+      showToast("インポートを中止しました");
+      return;
     }
-    const pcm = downsampleTo16k(mono, decoded.sampleRate);
-    await ctx.close();
 
-    const item = {
+    item = {
       id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-      title: file.name.replace(/\.[^.]+$/, "") || formatDefaultTitle(Date.now()),
+      title,
       createdAtMs: Date.now(),
       durationMs: Math.round((pcm.length / TARGET_SR) * 1000),
       wavBlob: encodeWavBlob(pcm),
@@ -1754,28 +1875,50 @@ async function importAudioFile(file) {
     } catch (e) {
       showToast("ストレージ保存に失敗しました（空き容量を確認してください）");
     }
+    let failed = null;
+    setImportBanner(chunkStageLabel(0, Math.max(1, chunkRanges(pcm.length, IMPORT_CHUNK_S * TARGET_SR).length)), 0);
     try {
-      const res = await transcribeClean(pcm, appState.settings.language, transcribeTimeoutMs(pcm.length / TARGET_SR));
-      item.transcript = res.text;
-      item.segments = res.segments;
-      item.inferenceMs = res.inferenceMs;
-      item.status = "done";
-      delete item.errorMessage;
+      await transcribeChunked(pcm, appState.settings.language, prog, {
+        isCancelled: () => importCtl.cancelled,
+        onProgress: (done, total) => {
+          setImportBanner(
+            importCtl.cancelled ? "中止しています..." : chunkStageLabel(done, total),
+            total > 0 ? (done / total) * 100 : 0
+          );
+        }
+      });
     } catch (e) {
+      failed = e;
+    }
+    // Keep whatever chunks completed (also after a cancel or a mid-way failure).
+    item.transcript = joinTranscripts(prog.texts);
+    item.segments = prog.segments;
+    item.inferenceMs = prog.inferenceMs;
+    if (failed && prog.done === 0) {
       item.status = "error";
-      item.errorMessage = fmtErr(e);
+      item.errorMessage = fmtErr(failed);
       updateDiag({ error: item.errorMessage });
       showToast("文字起こしに失敗しました（音声は保存済み・再変換で再試行できます）");
+    } else {
+      item.status = "done";
+      delete item.errorMessage;
+      if (failed) {
+        updateDiag({ error: fmtErr(failed) });
+        showToast(`一部のみ文字起こしできました (${prog.done}/${prog.total})。再変換で全体を再試行できます`);
+      } else if (prog.cancelled) {
+        showToast(`インポートを中止しました（音声と完了済み ${prog.done}/${prog.total} 区間を保存）`);
+      }
     }
     await dbPut(item);
     appState.recordings = await dbGetAll();
     renderRecordingsList();
-    openDetail(item.id);
+    if (!prog.cancelled) openDetail(item.id);
   } catch (e) {
     updateDiag({ error: fmtErr(e) });
     showToast("音声ファイルを読み込めませんでした。対応形式か確認してください");
   } finally {
     appState.importing = false;
+    hideImportBanner();
   }
 }
 
@@ -2013,19 +2156,33 @@ $("detailRetranscribeBtn").addEventListener("click", async () => {
   }
   appState.retranscribing = true;
   $("detailRetranscribeBtn").disabled = true;
+  const btnLabel = $("detailRetranscribeBtn").querySelector("span");
+  const idleLabel = btnLabel ? btnLabel.textContent : "再変換";
+  showImportBanner(item.title, "デコード中...");
+  setImportBanner("デコード中...", null);
   showToast("再文字起こし中...");
   try {
-    const arr = await item.wavBlob.arrayBuffer();
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
-    const dec = await ctx.decodeAudioData(arr.slice(0));
-    const pcm = downsampleTo16k(dec.getChannelData(0), dec.sampleRate);
-    await ctx.close();
-    // Re-run is always a full-clip clean pass (with VAD trim) for maximum accuracy
-    const res = await transcribeClean(pcm, appState.settings.language, transcribeTimeoutMs(pcm.length / TARGET_SR));
-    item.transcript = res.text;
-    item.segments = res.segments;
-    item.inferenceMs = res.inferenceMs;
+    const pcm = await decodeBlobTo16kMono(item.wavBlob);
+    const prog = newChunkProgress();
+    // Re-run is always a full clean pass (VAD-trimmed 3-minute windows) for maximum accuracy
+    await transcribeChunked(pcm, appState.settings.language, prog, {
+      isCancelled: () => importCtl.cancelled,
+      onProgress: (done, total) => {
+        setImportBanner(
+          importCtl.cancelled ? "中止しています..." : chunkStageLabel(done, total),
+          total > 0 ? (done / total) * 100 : 0
+        );
+        if (btnLabel) btnLabel.textContent = total > 1 ? `再変換 (${Math.min(done + 1, total)}/${total})` : idleLabel;
+      }
+    });
+    if (prog.cancelled) {
+      // Cancelled mid-way: keep the previous transcript and the WAV untouched
+      showToast("再変換を中止しました（元の文字起こしは変更されていません）");
+      return;
+    }
+    item.transcript = joinTranscripts(prog.texts);
+    item.segments = prog.segments;
+    item.inferenceMs = prog.inferenceMs;
     item.mode = "full";
     delete item.waitMs;
     if (!item.ampProfile) item.ampProfile = computeAmpProfile(pcm);
@@ -2050,7 +2207,17 @@ $("detailRetranscribeBtn").addEventListener("click", async () => {
   } finally {
     appState.retranscribing = false;
     $("detailRetranscribeBtn").disabled = false;
+    const lbl = $("detailRetranscribeBtn").querySelector("span");
+    if (lbl) lbl.textContent = "再変換";
+    hideImportBanner();
   }
+});
+
+$("importBannerCancel").addEventListener("click", () => {
+  if (!importCtl.active) return;
+  importCtl.cancelled = true;
+  $("importBannerCancel").disabled = true;
+  $("importBannerStage").textContent = "中止しています（実行中の区間の完了後に停止）...";
 });
 
 $("detailDeleteBtn").addEventListener("click", async () => {

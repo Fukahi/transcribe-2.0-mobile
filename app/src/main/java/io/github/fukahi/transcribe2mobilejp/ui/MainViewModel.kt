@@ -25,6 +25,7 @@ import io.github.fukahi.transcribe2mobilejp.nativebridge.NativeTranscribeRespons
 import io.github.fukahi.transcribe2mobilejp.nativebridge.TranscribeBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -74,8 +75,15 @@ enum class ImportStage(val label: String) {
 
 data class ImportProgress(
     val fileName: String,
-    val stage: ImportStage
+    val stage: ImportStage,
+    /** Overrides [ImportStage.label], e.g. "文字起こし中 (2/7)...". */
+    val detail: String? = null,
+    /** Determinate progress 0..1, or null for an indeterminate bar. */
+    val fraction: Float? = null
 )
+
+/** Transcription window for long audio: 5 minutes @ 16 kHz (~19 MB of floats). */
+private const val ASR_CHUNK_SAMPLES = WavUtil.SAMPLE_RATE * 300
 
 private data class AsrOutcome(
     val ok: Boolean,
@@ -84,8 +92,50 @@ private data class AsrOutcome(
     val spans: List<VadSpan>,
     val language: String,
     val inferenceMs: Long,
-    val error: String?
+    val error: String?,
+    val failedChunks: Int = 0
 )
+
+/** Accumulates per-chunk results so a cancelled long transcription keeps what already completed. */
+private class ChunkedAsrAccumulator {
+    var text: String = ""
+    val words = ArrayList<WordStamp>()
+    val spans = ArrayList<VadSpan>()
+    var language: String = ""
+    var inferenceMs: Long = 0L
+    var chunksOk = 0
+    var chunksFailed = 0
+    var chunksDone = 0
+    var totalChunks = 0
+    var lastError: String? = null
+
+    fun append(chunkText: String) {
+        val t = chunkText.trim()
+        if (t.isEmpty()) return
+        text = joinTranscripts(text, t)
+    }
+
+    fun toOutcome() = AsrOutcome(
+        ok = chunksOk > 0,
+        text = text,
+        words = words.toList(),
+        spans = spans.toList(),
+        language = language,
+        inferenceMs = inferenceMs,
+        error = if (chunksOk > 0) null else (lastError ?: "transcribe error"),
+        failedChunks = chunksFailed
+    )
+}
+
+/** Joins chunk transcripts: no separator between CJK text, a single space between ASCII words. */
+internal fun joinTranscripts(a: String, b: String): String {
+    if (a.isEmpty()) return b
+    if (b.isEmpty()) return a
+    val l = a.last()
+    val r = b.first()
+    fun asciiWord(c: Char) = c.code < 128 && c.isLetterOrDigit()
+    return if (asciiWord(l) && asciiWord(r)) "$a $b" else a + b
+}
 
 data class MainUiState(
     val screen: AppScreen = AppScreen.Home,
@@ -98,6 +148,7 @@ data class MainUiState(
     val downloadProgress: DownloadProgress = DownloadProgress(),
     val activeRecording: ActiveRecordingState = ActiveRecordingState(),
     val retranscribingId: String? = null,
+    val retranscribeProgress: String? = null,
     val importing: ImportProgress? = null,
     val showSettings: Boolean = false,
     val statusMessage: String? = null
@@ -485,7 +536,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Final transcription; any failure keeps the WAV and provisional entry.
             val asr = withContext(inferenceDispatcher) {
                 try {
-                    runAsrBlocking(FloatArray(count) { i -> pcmShorts[i] / 32768.0f }, settings)
+                    if (count > ASR_CHUNK_SAMPLES) {
+                        // Long recording: transcribe 5-minute windows read back from the saved WAV.
+                        transcribeWavChunked(wavFile, settings, ChunkedAsrAccumulator()) { _, _ -> }
+                    } else {
+                        runAsrBlocking(FloatArray(count) { i -> pcmShorts[i] / 32768.0f }, settings)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -563,6 +619,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * Transcribes a saved WAV in 5-minute windows read straight from disk (peak ~19 MB of floats even
+     * for a 2-hour file). Clips <= 5 minutes take a single pass. Chunk results are shifted onto the
+     * full-file timeline and accumulated in [acc], so a cancellation keeps completed chunks.
+     * Blocking; run on [inferenceDispatcher]. Reports (doneChunks, totalChunks) via [onProgress].
+     */
+    private suspend fun transcribeWavChunked(
+        file: File,
+        settings: AppSettings,
+        acc: ChunkedAsrAccumulator,
+        onProgress: (done: Int, total: Int) -> Unit
+    ): AsrOutcome {
+        val info = WavUtil.readWavInfo(file)
+            ?: return AsrOutcome(false, "", emptyList(), emptyList(), "", 0L, "wav read failed")
+        val total = info.totalSamples
+        val chunkCount = (total + ASR_CHUNK_SAMPLES - 1) / ASR_CHUNK_SAMPLES
+        acc.totalChunks = chunkCount
+        val ctx = currentCoroutineContext()
+        for (ci in 0 until chunkCount) {
+            if (!ctx.isActive) break
+            onProgress(ci, chunkCount)
+            val start = ci * ASR_CHUNK_SAMPLES
+            val pcm = WavUtil.readWavRangeFloat(file, info, start, ASR_CHUNK_SAMPLES)
+            if (pcm.isEmpty()) {
+                acc.chunksFailed++
+                acc.lastError = "wav read failed"
+                acc.chunksDone++
+                continue
+            }
+            val out = runAsrBlocking(pcm, settings)
+            if (!ctx.isActive) break // cancelled mid-chunk: its (aborted) result is discarded
+            if (out.ok) {
+                val offsetMs = start.toLong() * 1000L / WavUtil.SAMPLE_RATE
+                acc.append(out.text)
+                for (w in out.words) acc.words.add(WordStamp(w.text, w.startMs + offsetMs, w.endMs + offsetMs))
+                if (acc.language.isBlank()) acc.language = out.language
+                acc.chunksOk++
+            } else {
+                acc.chunksFailed++
+                acc.lastError = out.error
+            }
+            // VAD spans are independent of ASR success; map chunk-local fractions onto the full file.
+            for (sp in out.spans) {
+                val s0 = (start + sp.startFraction * pcm.size) / total
+                val e0 = (start + sp.endFraction * pcm.size) / total
+                acc.spans.add(VadSpan(s0.coerceIn(0f, 1f), e0.coerceIn(s0.coerceIn(0f, 1f), 1f)))
+            }
+            acc.inferenceMs += out.inferenceMs
+            acc.chunksDone++
+            onProgress(ci + 1, chunkCount)
+        }
+        return acc.toOutcome()
+    }
+
+    private fun chunkLabel(done: Int, total: Int): String =
+        if (total <= 1) ImportStage.TRANSCRIBING.label else "文字起こし中 (${minOf(done + 1, total)}/$total)..."
+
     // ------------------------------------------------------------------------------------
     // Offline audio file import (file picker / ACTION_SEND / ACTION_VIEW)
     // ------------------------------------------------------------------------------------
@@ -603,7 +716,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun setImportStage(stage: ImportStage, title: String? = null) {
         _uiState.update { s ->
             val cur = s.importing ?: return@update s
-            s.copy(importing = cur.copy(fileName = title ?: cur.fileName, stage = stage))
+            s.copy(importing = cur.copy(fileName = title ?: cur.fileName, stage = stage, detail = null, fraction = null))
+        }
+    }
+
+    private fun setImportProgress(stage: ImportStage, detail: String? = null, fraction: Float? = null) {
+        _uiState.update { s ->
+            val cur = s.importing ?: return@update s
+            s.copy(importing = cur.copy(stage = stage, detail = detail, fraction = fraction))
         }
     }
 
@@ -611,6 +731,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val id = UUID.randomUUID().toString()
         var wavFile: File? = null
         var itemRegistered = false
+        var accRef: ChunkedAsrAccumulator? = null
+        var settingsRef: AppSettings? = null
+        var provisionalRef: RecordingItem? = null
         try {
             val now = System.currentTimeMillis()
             val title = withContext(Dispatchers.IO) { AudioFileDecoder.displayTitle(appContext, uri, now) }
@@ -619,16 +742,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Decode with platform codecs and write the WAV before transcribing.
             val file = store.newWavFile(id)
             wavFile = file
-            val count = withContext(Dispatchers.IO) {
+            val decoded = withContext(Dispatchers.IO) {
                 val ctx = currentCoroutineContext()
-                val pcm = AudioFileDecoder.decodeToMono16k(appContext, uri) { ctx.ensureActive() }
-                if (pcm.size < WavUtil.SAMPLE_RATE / 5) {
+                val res = AudioFileDecoder.decodeToWavFile(
+                    appContext, uri, file,
+                    onProgress = { f -> setImportProgress(ImportStage.DECODING, fraction = f) },
+                    ensureActive = { ctx.ensureActive() }
+                )
+                if (res.totalSamples < WavUtil.SAMPLE_RATE / 5) {
+                    runCatching { file.delete() }
                     throw AudioDecodeException("音声が短すぎます（0.2秒未満）")
                 }
-                WavUtil.writePcm16Wav(file, pcm, pcm.size)
-                pcm.size
+                res
             }
-            val durationMs = count.toLong() * 1000L / WavUtil.SAMPLE_RATE
+            val durationMs = decoded.durationMs
             val settings = _uiState.value.settings
 
             val provisional = RecordingItem(
@@ -641,6 +768,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cleanStyle = settings.cleanStyle,
                 modelQuant = settings.selectedQuant.id
             )
+            provisionalRef = provisional
+            settingsRef = settings
             val withProvisional = listOf(provisional) + _uiState.value.recordings
             val persisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
             // Kept in memory even if the index write failed.
@@ -672,11 +801,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             // 3) Transcribe from the saved WAV (streamed into floats) and update the entry.
             setImportStage(ImportStage.TRANSCRIBING)
+            val acc = ChunkedAsrAccumulator()
+            accRef = acc
             val asr = withContext(inferenceDispatcher) {
-                val pcm = AudioFileDecoder.readCanonicalWavAsFloats(file)
-                if (pcm.isEmpty()) {
-                    AsrOutcome(false, "", emptyList(), emptyList(), "", 0L, "wav read failed")
-                } else runAsrBlocking(pcm, settings)
+                transcribeWavChunked(file, settings, acc) { done, total ->
+                    setImportProgress(
+                        ImportStage.TRANSCRIBING,
+                        detail = chunkLabel(done, total),
+                        fraction = if (total > 1) done.toFloat() / total else null
+                    )
+                }
             }
 
             val updated = provisional.copy(
@@ -702,18 +836,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     statusMessage = when {
                         !asr.ok -> "文字起こしに失敗しましたが音声は保存されました。「再変換」で再試行できます"
                         !saved -> "文字起こし結果の保存に失敗しました"
+                        asr.failedChunks > 0 -> "一部の区間の文字起こしに失敗しました。「再変換」で再試行できます"
                         else -> "インポート完了 (${asr.inferenceMs} ms)"
                     }
                 )
             }
         } catch (e: CancellationException) {
             if (!itemRegistered) runCatching { wavFile?.delete() }
+            // Keep whatever chunks already completed so a cancelled long transcription isn't lost.
+            val partial = accRef
+            val base = provisionalRef
+            var keptPartial = false
+            if (itemRegistered && partial != null && base != null && partial.chunksOk > 0) {
+                withContext(NonCancellable) {
+                    val cfg = settingsRef
+                    val kept = base.copy(
+                        transcript = partial.text,
+                        words = partial.words.toList(),
+                        vadSpans = partial.spans.toList(),
+                        language = partial.language.ifBlank { cfg?.language ?: base.language },
+                        inferenceMs = partial.inferenceMs
+                    )
+                    val list = _uiState.value.recordings
+                    if (list.any { it.id == id }) {
+                        val finalList = list.map { if (it.id == id) kept else it }
+                        withContext(Dispatchers.IO) { store.saveRecordings(finalList) }
+                        _uiState.update { it.copy(recordings = finalList) }
+                        keptPartial = true
+                    }
+                }
+            }
             _uiState.update {
                 it.copy(
                     importing = null,
-                    statusMessage = if (itemRegistered) {
-                        "インポートを中止しました（音声は保存済み。「再変換」で文字起こしできます）"
-                    } else "インポートを中止しました"
+                    statusMessage = when {
+                        keptPartial -> "インポートを中止しました（音声と完了済みの文字起こし ${partial?.chunksOk}/${partial?.totalChunks} 区間を保存しました。「再変換」で全体を文字起こしできます）"
+                        itemRegistered -> "インポートを中止しました（音声は保存済み。「再変換」で文字起こしできます）"
+                        else -> "インポートを中止しました"
+                    }
                 )
             }
             throw e
@@ -789,36 +949,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val item = _uiState.value.recordings.firstOrNull { it.id == id } ?: return
         val settings = _uiState.value.settings
 
-        _uiState.update { it.copy(retranscribingId = id) }
+        _uiState.update { it.copy(retranscribingId = id, retranscribeProgress = null) }
         viewModelScope.launch {
-            val updatedItem = withContext(inferenceDispatcher) {
-                val safeFile = runCatching { store.resolveSafeWavFile(item.id) }.getOrNull()
-                    ?: return@withContext null
-                try {
-                    val pcm = WavUtil.readWavAsFloatArray(safeFile)
-                    if (pcm.isEmpty()) return@withContext null
-                    val t0 = System.nanoTime()
-                    val res = TranscribeBridge.transcribe(
-                        pcm = pcm,
-                        lang = settings.language,
-                        cleanStyle = settings.cleanStyle,
-                        withWords = true
-                    )
-                    val inferMs = (System.nanoTime() - t0) / 1_000_000L
-                    if (!res.ok) return@withContext null
-                    item.copy(
-                        transcript = res.text.trim(),
-                        words = res.words.map { WordStamp(it.t, it.s, it.e) },
-                        language = res.language.ifBlank { settings.language },
-                        cleanStyle = settings.cleanStyle,
-                        modelQuant = settings.selectedQuant.id,
-                        inferenceMs = inferMs
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    null
+            val acc = ChunkedAsrAccumulator()
+            val updatedItem = try {
+                withContext(inferenceDispatcher) {
+                    val safeFile = runCatching { store.resolveSafeWavFile(item.id) }.getOrNull()
+                        ?: return@withContext null
+                    try {
+                        val asr = transcribeWavChunked(safeFile, settings, acc) { done, total ->
+                            _uiState.update {
+                                it.copy(retranscribeProgress = if (total > 1) "再変換 (${minOf(done + 1, total)}/$total)" else null)
+                            }
+                        }
+                        if (!asr.ok) return@withContext null
+                        item.copy(
+                            transcript = asr.text,
+                            words = asr.words,
+                            vadSpans = if (asr.spans.isNotEmpty()) asr.spans else item.vadSpans,
+                            language = asr.language.ifBlank { settings.language },
+                            cleanStyle = settings.cleanStyle,
+                            modelQuant = settings.selectedQuant.id,
+                            inferenceMs = asr.inferenceMs
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        null
+                    }
                 }
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(retranscribingId = null, retranscribeProgress = null) }
+                throw e
             }
             if (updatedItem != null) {
                 val updatedList = _uiState.value.recordings.map {
@@ -829,13 +991,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         recordings = if (saved) updatedList else it.recordings,
                         retranscribingId = null,
-                        statusMessage = if (saved) "再文字起こし完了 (${updatedItem.inferenceMs} ms)" else "再文字起こし結果の保存に失敗しました"
+                        retranscribeProgress = null,
+                        statusMessage = if (saved) {
+                            if (acc.chunksFailed > 0) "一部の区間の再文字起こしに失敗しました (${updatedItem.inferenceMs} ms)"
+                            else "再文字起こし完了 (${updatedItem.inferenceMs} ms)"
+                        } else "再文字起こし結果の保存に失敗しました"
                     )
                 }
             } else {
                 _uiState.update {
                     it.copy(
                         retranscribingId = null,
+                        retranscribeProgress = null,
                         statusMessage = "再文字起こしに失敗しました"
                     )
                 }

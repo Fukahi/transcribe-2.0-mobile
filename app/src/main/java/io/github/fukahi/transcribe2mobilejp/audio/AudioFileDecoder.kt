@@ -20,22 +20,26 @@ import java.nio.ByteOrder
 /** User-presentable decode failure (message is Japanese and safe to show in a snackbar). */
 class AudioDecodeException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
+/** Result of [AudioFileDecoder.decodeToWavFile]. */
+data class DecodedWavResult(val title: String, val totalSamples: Int, val durationMs: Long)
+
 /**
  * 100% offline audio file decoder built only on the Android platform SDK
  * (ContentResolver + MediaExtractor + MediaCodec, plus a direct RIFF/WAVE fast-path).
  *
- * Output is always mono 16 kHz signed 16-bit PCM, bounded to [MAX_SAMPLES].
+ * Output is always mono 16 kHz signed 16-bit PCM streamed straight to a WAV file on disk
+ * (peak RAM is a few hundred KB regardless of duration), bounded to [MAX_SAMPLES].
  */
 object AudioFileDecoder {
     const val TARGET_RATE = WavUtil.SAMPLE_RATE
-    const val MAX_DURATION_SEC = 30 * 60
-    const val MAX_SAMPLES = TARGET_RATE * MAX_DURATION_SEC // 28,800,000
-    const val MAX_INPUT_BYTES = 1024L * 1024L * 1024L // 1 GiB hard cap on raw input size
+    const val MAX_DURATION_SEC = 120 * 60
+    const val MAX_SAMPLES = TARGET_RATE * MAX_DURATION_SEC // 115,200,000
+    const val MAX_INPUT_BYTES = 2048L * 1024L * 1024L // 2 GiB hard cap on raw input size
     const val MAX_TITLE_CHARS = 80
 
     private const val CODEC_TIMEOUT_US = 10_000L
     private const val MAX_IDLE_LOOPS = 600 // ~6s+ without any codec progress => treat as stalled
-    private const val SAMPLE_BLOCK = 1 shl 20
+    private const val SAMPLE_BLOCK = 1 shl 16 // 64K samples = 128 KB write block
 
     // Literal values of AudioFormat.ENCODING_* (some constants are API 31+, minSdk is 28)
     private const val ENC_PCM_16BIT = 2
@@ -49,64 +53,59 @@ object AudioFileDecoder {
     }
 
     /**
-     * Decodes [uri] to mono 16 kHz PCM16. Blocking; call from a background dispatcher.
-     * [ensureActive] is polled frequently and may throw to cancel the decode.
+     * Decodes [uri] to a canonical mono 16 kHz PCM16 WAV at [outFile], streaming in small chunks.
+     * Blocking; call from a background dispatcher. [ensureActive] is polled frequently and may throw
+     * to cancel the decode; [onProgress] receives 0..1 (throttled). The partial [outFile] is deleted
+     * on any failure or cancellation.
      */
-    fun decodeToMono16k(
+    fun decodeToWavFile(
         context: Context,
         uri: Uri,
+        outFile: File,
+        onProgress: (Float) -> Unit = {},
         ensureActive: () -> Unit = {}
-    ): ShortArray {
+    ): DecodedWavResult {
         val resolver = context.applicationContext.contentResolver
-        val sink = Mono16kSink()
+        var writer: WavUtil.StreamingWavWriter? = null
         try {
-            val handledAsWav = tryDecodeWav(resolver, uri, sink, ensureActive)
-            if (!handledAsWav) {
-                decodeWithCodec(context.applicationContext, resolver, uri, sink, ensureActive)
-            }
-        } catch (e: AudioDecodeException) {
-            throw e
-        } catch (e: java.util.concurrent.CancellationException) {
-            throw e
-        } catch (e: SecurityException) {
-            throw AudioDecodeException("ファイルへのアクセスが許可されませんでした", e)
-        } catch (e: java.io.FileNotFoundException) {
-            throw AudioDecodeException("ファイルを開けませんでした", e)
-        } catch (e: OutOfMemoryError) {
-            throw AudioDecodeException("メモリ不足のため音声を読み込めませんでした", e)
-        } catch (e: Exception) {
-            throw AudioDecodeException("この音声形式はデコードできませんでした", e)
-        }
-        val out = sink.toShortArray()
-        if (out.isEmpty()) throw AudioDecodeException("音声データが見つかりませんでした")
-        return out
-    }
-
-    /** Reads a canonical 44-byte-header mono 16 kHz PCM16 WAV (as written by [WavUtil]) into floats, streaming. */
-    fun readCanonicalWavAsFloats(file: File): FloatArray {
-        val len = file.length()
-        if (len < 46L || len > WavUtil.MAX_WAV_BYTES) return FloatArray(0)
-        val n = ((len - 44L) / 2L).toInt()
-        val out = FloatArray(n)
-        file.inputStream().buffered(64 * 1024).use { input ->
-            skipFully(input, 44L)
-            val buf = ByteArray(64 * 1024)
-            var idx = 0
-            while (idx < n) {
-                val want = minOf(buf.size, (n - idx) * 2)
-                val got = readFully(input, buf, want)
-                if (got < 2) break
-                var p = 0
-                while (p + 1 < got && idx < n) {
-                    val s = ((buf[p + 1].toInt() shl 8) or (buf[p].toInt() and 0xFF)).toShort()
-                    out[idx++] = s / 32768.0f
-                    p += 2
+            val w = WavUtil.StreamingWavWriter(outFile)
+            writer = w
+            val sink = Mono16kSink(w)
+            var lastReported = -1f
+            val progress: (Float) -> Unit = { f ->
+                val c = f.coerceIn(0f, 1f)
+                if (c - lastReported >= 0.005f || c >= 1f) {
+                    lastReported = c
+                    onProgress(c)
                 }
-                if (got < want) break
             }
-            if (idx < n) return out.copyOf(idx)
+            val handledAsWav = tryDecodeWav(resolver, uri, sink, ensureActive, progress)
+            if (!handledAsWav) {
+                decodeWithCodec(context.applicationContext, resolver, uri, sink, ensureActive, progress)
+            }
+            sink.flushBlock()
+            if (w.totalSamples == 0) throw AudioDecodeException("音声データが見つかりませんでした")
+            w.finish()
+            progress(1f)
+            val total = w.totalSamples
+            return DecodedWavResult(
+                title = displayTitle(context, uri, System.currentTimeMillis()),
+                totalSamples = total,
+                durationMs = total.toLong() * 1000L / TARGET_RATE
+            )
+        } catch (e: Throwable) {
+            writer?.abort() ?: runCatching { outFile.delete() }
+            throw when (e) {
+                is AudioDecodeException -> e
+                is java.util.concurrent.CancellationException -> e
+                is SecurityException -> AudioDecodeException("ファイルへのアクセスが許可されませんでした", e)
+                is java.io.FileNotFoundException -> AudioDecodeException("ファイルを開けませんでした", e)
+                is OutOfMemoryError -> AudioDecodeException("メモリ不足のため音声を読み込めませんでした", e)
+                is IOException -> AudioDecodeException("音声の保存に失敗しました（空き容量を確認してください）", e)
+                is Exception -> AudioDecodeException("この音声形式はデコードできませんでした", e)
+                else -> e
+            }
         }
-        return out
     }
 
     /** Clean display title from OpenableColumns.DISPLAY_NAME (no extension / control chars, <= 80 chars). */
@@ -172,7 +171,8 @@ object AudioFileDecoder {
         resolver: ContentResolver,
         uri: Uri,
         sink: Mono16kSink,
-        ensureActive: () -> Unit
+        ensureActive: () -> Unit,
+        onProgress: (Float) -> Unit
     ): Boolean {
         val raw = resolver.openInputStream(uri) ?: return false
         return BufferedInputStream(raw, 64 * 1024).use { input ->
@@ -244,6 +244,7 @@ object AudioFileDecoder {
                 val usable = got - got % blockAlign
                 if (usable > 0) sink.pushPcm(bb, 0, usable)
                 remaining -= got
+                if (limit != Long.MAX_VALUE) onProgress((limit - remaining).toFloat() / limit.toFloat())
                 if (got < want) break
             }
             true
@@ -259,7 +260,8 @@ object AudioFileDecoder {
         resolver: ContentResolver,
         uri: Uri,
         sink: Mono16kSink,
-        ensureActive: () -> Unit
+        ensureActive: () -> Unit,
+        onProgress: (Float) -> Unit
     ) {
         var extractor = MediaExtractor()
         var afd: AssetFileDescriptor? = null
@@ -273,7 +275,7 @@ object AudioFileDecoder {
                 null
             }
             if (afd != null && afd.length > MAX_INPUT_BYTES) {
-                throw AudioDecodeException("ファイルが大きすぎます（上限 1 GB）")
+                throw AudioDecodeException("ファイルが大きすぎます（上限 2 GB）")
             }
 
             var opened = false
@@ -313,8 +315,9 @@ object AudioFileDecoder {
             if (trackIdx < 0 || format == null) {
                 throw AudioDecodeException("音声トラックが見つかりませんでした")
             }
+            var durUs = 0L
             if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                val durUs = format.getLong(MediaFormat.KEY_DURATION)
+                durUs = format.getLong(MediaFormat.KEY_DURATION)
                 if (durUs > MAX_DURATION_SEC * 1_000_000L) throw tooLong()
             }
             extractor.selectTrack(trackIdx)
@@ -323,7 +326,7 @@ object AudioFileDecoder {
             val ch0 = intOrZero(format, MediaFormat.KEY_CHANNEL_COUNT)
 
             if (mime == "audio/raw") {
-                decodeRawTrack(extractor, format, sink, ensureActive)
+                decodeRawTrack(extractor, format, sink, ensureActive, onProgress, durUs)
                 return
             }
 
@@ -351,7 +354,9 @@ object AudioFileDecoder {
                             c.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
-                            c.queueInputBuffer(inIdx, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
+                            val ts = extractor.sampleTime.coerceAtLeast(0L)
+                            c.queueInputBuffer(inIdx, 0, size, ts, 0)
+                            if (durUs > 0L) onProgress(ts.toFloat() / durUs.toFloat())
                             extractor.advance()
                         }
                         progressed = true
@@ -400,7 +405,9 @@ object AudioFileDecoder {
         extractor: MediaExtractor,
         format: MediaFormat,
         sink: Mono16kSink,
-        ensureActive: () -> Unit
+        ensureActive: () -> Unit,
+        onProgress: (Float) -> Unit,
+        durUs: Long
     ) {
         val rate = intOrZero(format, MediaFormat.KEY_SAMPLE_RATE)
         val ch = intOrZero(format, MediaFormat.KEY_CHANNEL_COUNT)
@@ -420,6 +427,7 @@ object AudioFileDecoder {
             if (size < 0) break
             val usable = size - size % frameBytes
             if (usable > 0) sink.pushPcm(buf, 0, usable)
+            if (durUs > 0L) onProgress(extractor.sampleTime.coerceAtLeast(0L).toFloat() / durUs.toFloat())
             extractor.advance()
         }
     }
@@ -465,7 +473,7 @@ object AudioFileDecoder {
                         if (n < 0) break
                         total += n
                         if (total > MAX_INPUT_BYTES) {
-                            throw AudioDecodeException("ファイルが大きすぎます（上限 1 GB）")
+                            throw AudioDecodeException("ファイルが大きすぎます（上限 2 GB）")
                         }
                         dst.write(buf, 0, n)
                     }
@@ -525,11 +533,10 @@ object AudioFileDecoder {
     /**
      * Accepts interleaved PCM in any supported encoding/rate/channel count, downmixes to mono and
      * resamples to 16 kHz (box-filter averaging when downsampling, linear interpolation when
-     * upsampling). Output is bounded by [MAX_SAMPLES].
+     * upsampling). Output is streamed to [writer] in [SAMPLE_BLOCK]-sample blocks and bounded by [MAX_SAMPLES].
      */
-    private class Mono16kSink {
-        private val blocks = ArrayList<ShortArray>()
-        private var cur = ShortArray(SAMPLE_BLOCK)
+    private class Mono16kSink(private val writer: WavUtil.StreamingWavWriter) {
+        private val cur = ShortArray(SAMPLE_BLOCK)
         private var curLen = 0
         private var total = 0L
 
@@ -636,28 +643,17 @@ object AudioFileDecoder {
 
         private fun emit(v: Float) {
             if (total >= MAX_SAMPLES) throw tooLong()
-            if (curLen == cur.size) {
-                blocks.add(cur)
-                cur = ShortArray(SAMPLE_BLOCK)
-                curLen = 0
-            }
+            if (curLen == cur.size) flushBlock()
             val s = Math.round(v * 32767.0f).coerceIn(-32768, 32767)
             cur[curLen++] = s.toShort()
             total++
         }
 
-        fun toShortArray(): ShortArray {
-            val out = ShortArray(total.toInt())
-            var pos = 0
-            for (b in blocks) {
-                System.arraycopy(b, 0, out, pos, b.size)
-                pos += b.size
+        fun flushBlock() {
+            if (curLen > 0) {
+                writer.write(cur, 0, curLen)
+                curLen = 0
             }
-            System.arraycopy(cur, 0, out, pos, curLen)
-            blocks.clear()
-            cur = ShortArray(0)
-            curLen = 0
-            return out
         }
 
         private fun tooLong() =

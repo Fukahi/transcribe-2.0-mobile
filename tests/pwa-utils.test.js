@@ -15,7 +15,7 @@ const names = [
   "trimSilencePcm", "formatTrimDiag", "offsetSegments", "joinTranscripts", "advanceVadState",
   "shouldCommitUtterance", "findQuietCut", "sliceChunks", "computeAmpProfile", "profileFromSpans",
   "resampleBars", "migrateSettings", "PRE_MIN_SPEECH_MS", "PRE_MIN_SILENCE_MS", "PRE_MAX_UNCOMMITTED_MS",
-  "TAIL_MIN_S"
+  "TAIL_MIN_S", "IMPORT_CHUNK_S", "chunkRanges"
 ];
 const ctx = {};
 vm.createContext(ctx);
@@ -184,14 +184,14 @@ function simulateSession(parts, { busyMs = 0, failFirst = false } = {}) {
   return { st, pcm };
 }
 
-test("utterance chunking: commits after >=1.2s speech + >=0.7s silence, tail is the remainder", () => {
+test("utterance chunking: commits after >=1.2s speech + >=0.55s silence, tail is the remainder", () => {
   const parts = [noise(1, 0.002), tone(2, 0.3), noise(1.2, 0.002, 2), tone(3, 0.3), noise(1.0, 0.002, 3), tone(0.6, 0.3)];
   const { st, pcm } = simulateSession(parts);
   assert.equal(st.calls.length, 2, JSON.stringify(st.calls));
-  // first commit lands ~0.7 s into the first pause (speech ends at 3.0 s)
-  assert.ok(st.calls[0].end / SR >= 3.65 && st.calls[0].end / SR < 3.9, `end0=${st.calls[0].end / SR}`);
+  // first commit lands ~0.55 s into the first pause (speech ends at 3.0 s)
+  assert.ok(st.calls[0].end / SR >= 3.5 && st.calls[0].end / SR < 3.75, `end0=${st.calls[0].end / SR}`);
   assert.ok(st.calls[1].start === st.calls[0].end, "second chunk starts exactly where first ended");
-  assert.ok(st.calls[1].end / SR >= 7.85 && st.calls[1].end / SR < 8.1, `end1=${st.calls[1].end / SR}`);
+  assert.ok(st.calls[1].end / SR >= 7.7 && st.calls[1].end / SR < 7.95, `end1=${st.calls[1].end / SR}`);
   // dead lead-in (1 s of noise) trimmed from chunk 0: 2 s speech + 2*0.16 pad
   assert.ok(Math.abs(st.calls[0].trimSec - 2.32) < 0.06, `trim0=${st.calls[0].trimSec}`);
   // tail = remaining 0.6 s tone (+pause leftovers), >= 0.25 s and contains speech
@@ -211,7 +211,7 @@ test("a short, quiet or isolated blip never triggers a commit (needs >=1.2 s spe
   assert.equal(st.committedSampleOffset, 0);
 });
 
-test("12 s of continuous speech forces a cut near a quiet point; only one chunk in flight", () => {
+test("10 s of continuous speech forces a cut near a quiet point; only one chunk in flight", () => {
   const speech = cat(tone(5, 0.3), noise(0.15, 0.001, 8), tone(9, 0.3));
   const { st } = simulateSession([speech], { busyMs: 3000 });
   assert.ok(st.calls.length >= 1);
@@ -265,4 +265,22 @@ test("app.js wiring: versions, flag key and defaults", () => {
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "asr-worker.js"), "utf8"), /const WORKER_BUILD = "v11";/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v\d+"/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /offline-transcribe-pwa-/); // prune filter keeps models-v1
+});
+
+test("chunkRanges: 3-minute windows, tiny tail folded into the previous window", () => {
+  const C = U.IMPORT_CHUNK_S * SR;
+  assert.equal(U.IMPORT_CHUNK_S, 180);
+  assert.deepEqual(plain(U.chunkRanges(0, C)), []);
+  assert.deepEqual(plain(U.chunkRanges(C, C)), [[0, C]]);
+  assert.deepEqual(plain(U.chunkRanges(C + 5 * SR, C)), [[0, C], [C, C + 5 * SR]]);
+  assert.deepEqual(plain(U.chunkRanges(C + SR, C)), [[0, C + SR]]); // 1 s tail merged
+  const r = plain(U.chunkRanges(30 * 60 * SR, C));
+  assert.equal(r.length, 10);
+  assert.equal(r[9][1], 30 * 60 * SR);
+  for (let i = 1; i < r.length; i++) assert.equal(r[i][0], r[i - 1][1]);
+});
+
+test("live pre-transcription timing constants are tuned for responsiveness", () => {
+  assert.equal(U.PRE_MIN_SILENCE_MS, 550);
+  assert.equal(U.PRE_MAX_UNCOMMITTED_MS, 10000);
 });

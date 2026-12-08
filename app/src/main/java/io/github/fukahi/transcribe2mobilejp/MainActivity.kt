@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
                                     item = item,
                                     playback = playback,
                                     isRetranscribing = state.retranscribingId == item.id,
+                                    retranscribeLabel = state.retranscribeProgress,
                                     onBack = vm::goHome,
                                     onTogglePlay = {
                                         vm.playerController.togglePlay(item.id, item.wavPath)

@@ -517,7 +517,7 @@ private fun ImportProgressCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = progress.stage.label,
+                        text = progress.detail ?: progress.stage.label,
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -531,15 +531,26 @@ private fun ImportProgressCard(
                     )
                 }
             }
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 10.dp)
-                    .height(6.dp)
-                    .clip(CircleShape),
-                color = AccentEmerald,
-                trackColor = BgSurface2
-            )
+            val barModifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 10.dp)
+                .height(6.dp)
+                .clip(CircleShape)
+            val fraction = progress.fraction
+            if (fraction != null) {
+                LinearProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = barModifier,
+                    color = AccentEmerald,
+                    trackColor = BgSurface2
+                )
+            } else {
+                LinearProgressIndicator(
+                    modifier = barModifier,
+                    color = AccentEmerald,
+                    trackColor = BgSurface2
+                )
+            }
         }
     }
 }

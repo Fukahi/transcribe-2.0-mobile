@@ -36,7 +36,7 @@ android {
                     "-DTRANSCRIBE_VULKAN=OFF",
                     "-DGGML_NATIVE=OFF",
                     "-DGGML_OPENMP=OFF",
-                    "-DGGML_LLAMAFILE=OFF"
+                    "-DGGML_LLAMAFILE=ON"
                 )
             }
         }
