@@ -285,7 +285,10 @@ function ensureWorker() {
     const msg = ev.data || {};
     if (msg.type === "status") {
       if (!appState.modelReady) {
-        $("modelCardTitle").textContent = msg.message;
+        $("modelCardTitle").textContent = "モデルを準備中...";
+        $("modelSpinnerLabel").textContent = msg.message;
+        $("modelSpinnerRow").classList.remove("hidden");
+        $("setupActions").classList.add("hidden");
       }
       return;
     }
@@ -349,12 +352,15 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
   appState.modelReady = false;
   $("modelCard").classList.remove("hidden");
   $("modelErrorText").classList.add("hidden");
-  $("downloadModelBtn").disabled = true;
+  $("setupActions").classList.add("hidden");
+  $("modelSpinnerRow").classList.remove("hidden");
+  $("modelCardTitle").textContent = "モデルを準備中...";
+  $("modelSpinnerLabel").textContent = "保存済みモデルを確認中...";
 
   try {
     let buffer = await readCachedModel(meta);
     if (buffer) {
-      $("modelCardTitle").textContent = "モデルの SHA-256 を検証中...";
+      $("modelSpinnerLabel").textContent = "SHA-256 整合性を検証中...";
       const hash = await sha256Hex(buffer);
       if (hash !== meta.expectedSha256) {
         await deleteCachedModel(meta);
@@ -364,6 +370,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
 
     if (!buffer) {
       $("modelCardTitle").textContent = "モデルをダウンロード中...";
+      $("modelSpinnerLabel").textContent = `${meta.label} を取得中...`;
       $("modelProgressWrap").classList.remove("hidden");
       $("modelProgressBar").style.width = "0%";
       $("modelProgressText").textContent = `0.0 / ${(meta.expectedBytes / 1048576).toFixed(1)} MB`;
@@ -398,13 +405,13 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
         throw new Error(`ダウンロード不完全 (${offset} / ${meta.expectedBytes} bytes)`);
       }
 
-      $("modelCardTitle").textContent = "SHA-256 整合性を検証中...";
+      $("modelSpinnerLabel").textContent = "SHA-256 整合性を検証中...";
       const hash = await sha256Hex(out.buffer);
       if (hash !== meta.expectedSha256) {
         throw new Error("モデルの SHA-256 検証に失敗しました");
       }
 
-      $("modelCardTitle").textContent = "ブラウザ内オフライン領域へ保存中...";
+      $("modelSpinnerLabel").textContent = "ブラウザ内オフライン領域へ保存中...";
       await saveCachedModel(meta, out.buffer);
       buffer = out.buffer;
       await refreshCachedModelSet();
@@ -413,7 +420,8 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
     appState.downloading = false;
     appState.modelBusy = true;
     $("modelProgressWrap").classList.add("hidden");
-    $("modelCardTitle").textContent = "WASM エンジンへモデルを展開中...";
+    $("modelCardTitle").textContent = "WASM エンジンを起動中...";
+    $("modelSpinnerLabel").textContent = "モデルを展開しています（数秒かかります）";
 
     const w = ensureWorker();
     w.postMessage(
@@ -659,6 +667,8 @@ function renderModelCard(errMsg = null) {
 
   const isCached = appState.cachedModels.has(meta.key);
   if (!appState.downloading && !appState.modelBusy) {
+    $("modelSpinnerRow").classList.add("hidden");
+    $("setupActions").classList.remove("hidden");
     $("modelCardTitle").textContent = isCached
       ? "オフラインモデルを読み込む"
       : "オフライン音声モデルを準備";
@@ -670,6 +680,9 @@ function renderModelCard(errMsg = null) {
       : `ダウンロード (${meta.sizeLabel})`;
     $("downloadModelBtn").disabled = false;
     $("modelProgressWrap").classList.add("hidden");
+  } else {
+    $("setupActions").classList.add("hidden");
+    $("modelSpinnerRow").classList.remove("hidden");
   }
 
   if (errMsg) {

@@ -2,7 +2,7 @@
 // Enables SharedArrayBuffer / WASM PThreads on GitHub Pages while allowing
 // Hugging Face CORS model downloads via COEP: credentialless.
 
-const CACHE_NAME = "offline-transcribe-pwa-v4";
+const CACHE_NAME = "offline-transcribe-pwa-v5";
 // Only precache the lightweight UI shell (~30 KB) so SW installs & enables COOP/COEP
 // in <200ms without blocking on the 14 MB WASM binary (which is cached on first fetch).
 const APP_SHELL = [
