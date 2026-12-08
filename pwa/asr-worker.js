@@ -141,7 +141,7 @@ function main() {
       return;
     }
 
-    post("status", { message: "モデルをメモリへ配置中..." });
+    post("status", { message: "モデルをメモリへ配置中...", progress: 72 });
     stage = "fs_write";
     const bytes = new Uint8Array(bytesBuffer);
     try {
@@ -153,7 +153,7 @@ function main() {
     mod.FS_createDataFile("/models", fileName, bytes, true, true);
     bytesBuffer = null;
 
-    post("status", { message: `モデルを初期化中 (${threads}スレッド)...` });
+    post("status", { message: `モデルを初期化中 (${threads}スレッド)...`, progress: 82 });
     // Release a previously opened model before opening another one
     if (loadedModelKey && typeof mod.asrClose === "function") {
       try {
