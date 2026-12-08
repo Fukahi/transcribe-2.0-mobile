@@ -43,3 +43,18 @@ jobs:
         run: |
           python3 -m py_compile scripts/patch-libwhisper.py
           bash -n scripts/prepare-pwa.sh
+
+      - name: Install Pillow (for PNG icon generation)
+        run: python3 -c "import PIL" 2>/dev/null || sudo apt-get install -y python3-pil
+
+      # Smoke test: the same script the Pages deploy and local dev use must produce a complete site.
+      - name: Prepare PWA (smoke test)
+        run: |
+          set -euo pipefail
+          scripts/prepare-pwa.sh
+          for f in pwa/icon-192.png pwa/icon-512.png pwa/apple-touch-icon.png \
+                   pwa/LICENSE pwa/NOTICE pwa/THIRD_PARTY_NOTICES.md \
+                   pwa/wasm/libwhisper.js pwa/wasm/libwhisper.wasm; do
+            test -s "$f" || { echo "missing or empty: $f" >&2; exit 1; }
+            echo "ok: $f"
+          done

@@ -11,6 +11,10 @@ on:
       - "*.gradle.kts"
       - "gradle.properties"
       - "gradlew"
+      - "gradlew.bat"
+      - "LICENSE"
+      - "NOTICE"
+      - "THIRD_PARTY_NOTICES.md"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
