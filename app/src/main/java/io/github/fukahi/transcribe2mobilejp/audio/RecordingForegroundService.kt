@@ -61,7 +61,7 @@ class RecordingForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Transcribe 2.0 JP")
+            .setContentTitle("オフライン文字起こし")
             .setContentText("ローカル録音・文字起こし中")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)

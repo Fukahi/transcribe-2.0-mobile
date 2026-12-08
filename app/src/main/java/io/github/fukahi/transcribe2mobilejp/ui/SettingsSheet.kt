@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -129,13 +130,20 @@ fun SettingsSheet(
             HorizontalDivider(color = RecorderColors.Border)
 
             // Language
+            val chipColors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = RecorderColors.AccentBlue.copy(alpha = 0.2f),
+                selectedLabelColor = RecorderColors.AccentBlue,
+                containerColor = RecorderColors.Background,
+                labelColor = RecorderColors.TextSecondary
+            )
             Text(text = "認識言語", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("ja" to "日本語", "auto" to "自動", "en" to "English").forEach { (code, label) ->
                     FilterChip(
                         selected = settings.language == code,
                         onClick = { onUpdateSettings { it.copy(language = code) } },
-                        label = { Text(label) }
+                        label = { Text(label) },
+                        colors = chipColors
                     )
                 }
             }
@@ -179,20 +187,21 @@ fun SettingsSheet(
             }
 
             // CPU Threads
-            Text(text = "推論スレッド数（Pixel 8a は 4 が最速）", style = MaterialTheme.typography.labelMedium)
+            Text(text = "推論スレッド数（通常は 4 が最速）", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(2, 4, 6).forEach { nt ->
                     FilterChip(
                         selected = settings.threads == nt,
                         onClick = { onUpdateSettings { it.copy(threads = nt) } },
-                        label = { Text("${nt} スレッド") }
+                        label = { Text("${nt} スレッド") },
+                        colors = chipColors
                     )
                 }
             }
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Transcribe 2.0 Mobile JP · Apache 2.0 OSS · Powered by Cohere Transcribe 2.0 Nano & transcribe.cpp",
+                text = "オフライン文字起こし · Apache 2.0 OSS · Cohere Transcribe 2.0 Nano & transcribe.cpp",
                 style = MaterialTheme.typography.labelMedium,
                 color = RecorderColors.TextMuted
             )
