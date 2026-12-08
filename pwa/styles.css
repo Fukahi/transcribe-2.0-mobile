@@ -276,6 +276,51 @@ html, body {
 .progress-text { font-size: 12px; color: var(--text-sub); font-variant-numeric: tabular-nums; }
 .error-text { font-size: 13px; color: var(--amber); }
 
+/* Persistent import / re-transcribe progress banner */
+.import-banner {
+  background: linear-gradient(180deg, var(--emerald-soft), var(--surface));
+  border: 1px solid rgba(41, 200, 255, 0.4);
+  border-radius: 18px;
+  padding: 14px 8px 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.import-banner-head { display: flex; align-items: center; gap: 8px; }
+.import-banner-text { flex: 1; min-width: 0; }
+.import-banner-name {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.import-banner-stage { font-size: 13px; color: var(--emerald); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.import-banner-cancel {
+  border: none;
+  background: transparent;
+  color: var(--text-sub);
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.import-banner-cancel:active { background: var(--surface-2); color: var(--text); }
+.import-banner-cancel:disabled { opacity: 0.4; cursor: default; }
+.import-banner .progress-track { margin-right: 10px; }
+.progress-fill.indeterminate {
+  width: 35% !important;
+  animation: import-slide 1.2s ease-in-out infinite;
+}
+@keyframes import-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
 .pill-primary-btn {
   border: none;
   background: var(--emerald);

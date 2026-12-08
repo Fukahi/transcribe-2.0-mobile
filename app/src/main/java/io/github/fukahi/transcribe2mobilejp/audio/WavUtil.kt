@@ -2,26 +2,101 @@ package io.github.fukahi.transcribe2mobilejp.audio
 
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 object WavUtil {
     const val SAMPLE_RATE = 16000
-    // 60 minutes @ 16 kHz mono 16-bit PCM = 115,200,000 bytes
-    const val MAX_SAMPLES = SAMPLE_RATE * 60 * 60
+    // 120 minutes @ 16 kHz mono 16-bit PCM = 115,200,000 samples (~220 MiB WAV)
+    const val MAX_SAMPLES = SAMPLE_RATE * 120 * 60
     const val MAX_WAV_BYTES = MAX_SAMPLES.toLong() * 2L + 4096L
+    const val HEADER_BYTES = 44
 
-    fun writePcm16Wav(file: File, samples: ShortArray, count: Int = samples.size) {
-        require(count in 0..samples.size) { "Invalid sample count: $count" }
-        require(count <= MAX_SAMPLES) { "Recording exceeds maximum supported duration" }
+    /** Parsed location of the PCM payload inside a canonical mono 16 kHz PCM16 WAV file. */
+    data class WavInfo(val dataOffset: Long, val totalSamples: Int, val durationMs: Long)
 
-        val dataBytesLong = count.toLong() * 2L
-        require(dataBytesLong <= Int.MAX_VALUE - 36L) { "WAV size overflow" }
-        val dataBytes = dataBytesLong.toInt()
+    /**
+     * Writes PCM16 mono 16 kHz samples to [file] incrementally (never holds the whole signal in RAM).
+     * A 44-byte placeholder header is written first and patched in [finish].
+     */
+    class StreamingWavWriter(private val file: File) {
+        private val out = BufferedOutputStream(FileOutputStream(file), 64 * 1024)
+        private val scratch = ByteArray(16 * 1024)
+        private var samples = 0L
+        private var closed = false
 
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        init {
+            try {
+                out.write(ByteArray(HEADER_BYTES))
+            } catch (e: Throwable) {
+                runCatching { out.close() }
+                throw e
+            }
+        }
+
+        val totalSamples: Int get() = samples.toInt()
+
+        /** Appends [count] samples of [data] starting at [offset]. */
+        fun write(data: ShortArray, offset: Int = 0, count: Int = data.size - offset) {
+            check(!closed) { "writer closed" }
+            require(offset >= 0 && count >= 0 && offset + count <= data.size) { "bad range" }
+            require(samples + count <= MAX_SAMPLES) { "Recording exceeds maximum supported duration" }
+            var idx = offset
+            val end = offset + count
+            while (idx < end) {
+                val n = minOf(scratch.size / 2, end - idx)
+                var p = 0
+                for (i in 0 until n) {
+                    val v = data[idx + i].toInt()
+                    scratch[p++] = v.toByte()
+                    scratch[p++] = (v shr 8).toByte()
+                }
+                out.write(scratch, 0, p)
+                idx += n
+            }
+            samples += count
+        }
+
+        /** Appends little-endian PCM16 bytes (an odd trailing byte is ignored). */
+        fun writeLittleEndianBytes(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {
+            check(!closed) { "writer closed" }
+            val n = length / 2
+            require(samples + n <= MAX_SAMPLES) { "Recording exceeds maximum supported duration" }
+            out.write(bytes, offset, n * 2)
+            samples += n
+        }
+
+        /** Flushes, closes and patches the RIFF/data chunk lengths in place. */
+        fun finish() {
+            if (closed) return
+            closed = true
+            try {
+                out.flush()
+            } finally {
+                out.close()
+            }
+            val dataBytes = samples * 2L
+            val header = ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+            fillHeader(header, dataBytes.toInt())
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.seek(0)
+                raf.write(header.array())
+            }
+        }
+
+        /** Closes the stream and deletes the partial file. */
+        fun abort() {
+            if (!closed) {
+                closed = true
+                runCatching { out.close() }
+            }
+            runCatching { file.delete() }
+        }
+    }
+
+    private fun fillHeader(header: ByteBuffer, dataBytes: Int) {
         header.put("RIFF".toByteArray(Charsets.US_ASCII))
         header.putInt(36 + dataBytes)
         header.put("WAVE".toByteArray(Charsets.US_ASCII))
@@ -35,6 +110,119 @@ object WavUtil {
         header.putShort(16) // Bits per sample
         header.put("data".toByteArray(Charsets.US_ASCII))
         header.putInt(dataBytes)
+    }
+
+    /**
+     * Parses RIFF chunks of a mono 16 kHz PCM16 WAV without loading it into memory.
+     * Returns null for missing/invalid/unsupported files.
+     */
+    fun readWavInfo(file: File): WavInfo? {
+        if (!file.isFile) return null
+        val fileLen = file.length()
+        if (fileLen < HEADER_BYTES.toLong() || fileLen > MAX_WAV_BYTES) return null
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                val riff = ByteArray(12)
+                raf.readFully(riff)
+                if (String(riff, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                    String(riff, 8, 4, Charsets.US_ASCII) != "WAVE"
+                ) return null
+                var pos = 12L
+                var fmtValid = false
+                val hdr = ByteArray(8)
+                var guard = 0
+                while (pos + 8L <= fileLen && guard++ < 64) {
+                    raf.seek(pos)
+                    raf.readFully(hdr)
+                    val tag = String(hdr, 0, 4, Charsets.US_ASCII)
+                    val size = leInt(hdr, 4).toLong() and 0xFFFFFFFFL
+                    val body = pos + 8L
+                    when (tag) {
+                        "fmt " -> {
+                            if (size < 16L) return null
+                            val fmt = ByteArray(16)
+                            raf.readFully(fmt)
+                            val format = leShort(fmt, 0)
+                            val channels = leShort(fmt, 2)
+                            val rate = leInt(fmt, 4)
+                            val bits = leShort(fmt, 14)
+                            if (format != 1 || channels != 1 || rate != SAMPLE_RATE || bits != 16) return null
+                            fmtValid = true
+                        }
+                        "data" -> {
+                            if (!fmtValid) return null
+                            val avail = fileLen - body
+                            val len = minOf(size, avail) // tolerate truncated / streaming headers
+                            val n = len / 2L
+                            if (n < 1L || n > MAX_SAMPLES.toLong()) return null
+                            return WavInfo(body, n.toInt(), n * 1000L / SAMPLE_RATE)
+                        }
+                    }
+                    pos = body + size + (size and 1L)
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Reads only [sampleCount] samples starting at [startSample] as floats in [-1, 1).
+     * Uses a small 64 KB read buffer; the result is clamped to the available samples.
+     */
+    fun readWavRangeFloat(file: File, startSample: Int, sampleCount: Int): FloatArray {
+        val info = readWavInfo(file) ?: return FloatArray(0)
+        return readWavRangeFloat(file, info, startSample, sampleCount)
+    }
+
+    fun readWavRangeFloat(file: File, info: WavInfo, startSample: Int, sampleCount: Int): FloatArray {
+        if (startSample < 0 || sampleCount <= 0 || startSample >= info.totalSamples) return FloatArray(0)
+        val n = minOf(sampleCount.toLong(), (info.totalSamples - startSample).toLong()).toInt()
+        val out = FloatArray(n)
+        RandomAccessFile(file, "r").use { raf ->
+            raf.seek(info.dataOffset + startSample.toLong() * 2L)
+            val buf = ByteArray(64 * 1024)
+            var idx = 0
+            while (idx < n) {
+                val want = minOf(buf.size, (n - idx) * 2)
+                var got = 0
+                while (got < want) {
+                    val r = raf.read(buf, got, want - got)
+                    if (r < 0) break
+                    got += r
+                }
+                var p = 0
+                while (p + 1 < got && idx < n) {
+                    val s = ((buf[p + 1].toInt() shl 8) or (buf[p].toInt() and 0xFF)).toShort()
+                    out[idx++] = s / 32768.0f
+                    p += 2
+                }
+                if (got < want) break
+            }
+            if (idx < n) return out.copyOf(idx)
+        }
+        return out
+    }
+
+    private fun leShort(b: ByteArray, o: Int): Int = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
+
+    private fun leInt(b: ByteArray, o: Int): Int =
+        (b[o].toInt() and 0xFF) or
+            ((b[o + 1].toInt() and 0xFF) shl 8) or
+            ((b[o + 2].toInt() and 0xFF) shl 16) or
+            ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    fun writePcm16Wav(file: File, samples: ShortArray, count: Int = samples.size) {
+        require(count in 0..samples.size) { "Invalid sample count: $count" }
+        require(count <= MAX_SAMPLES) { "Recording exceeds maximum supported duration" }
+
+        val dataBytesLong = count.toLong() * 2L
+        require(dataBytesLong <= Int.MAX_VALUE - 36L) { "WAV size overflow" }
+        val dataBytes = dataBytesLong.toInt()
+
+        val header = ByteBuffer.allocate(HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        fillHeader(header, dataBytes)
 
         BufferedOutputStream(FileOutputStream(file)).use { out ->
             out.write(header.array())
@@ -53,67 +241,9 @@ object WavUtil {
         }
     }
 
+    /** Reads the whole WAV as floats. Only for short files; long audio should use [readWavRangeFloat] windows. */
     fun readWavAsFloatArray(file: File): FloatArray {
-        if (!file.exists()) return FloatArray(0)
-        val fileLen = file.length()
-        if (fileLen < 44L || fileLen > MAX_WAV_BYTES) return FloatArray(0)
-
-        val raw = FileInputStream(file).use { it.readBytes() }
-        if (raw.size < 44) return FloatArray(0)
-        if (String(raw, 0, 4, Charsets.US_ASCII) != "RIFF" ||
-            String(raw, 8, 4, Charsets.US_ASCII) != "WAVE"
-        ) {
-            return FloatArray(0)
-        }
-
-        val bb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
-        var pos = 12L
-        val totalLen = raw.size.toLong()
-        var fmtValid = false
-        var dataStart = -1L
-        var dataLen = 0L
-
-        while (pos + 8L <= totalLen) {
-            val posInt = pos.toInt()
-            val tag = String(raw, posInt, 4, Charsets.US_ASCII)
-            val chunkSize = bb.getInt(posInt + 4).toLong() and 0xFFFFFFFFL
-            val chunkDataStart = pos + 8L
-            val chunkEnd = chunkDataStart + chunkSize
-            if (chunkEnd > totalLen) return FloatArray(0)
-
-            when (tag) {
-                "fmt " -> {
-                    if (chunkSize < 16L) return FloatArray(0)
-                    val audioFormat = bb.getShort(chunkDataStart.toInt()).toInt() and 0xFFFF
-                    val channels = bb.getShort(chunkDataStart.toInt() + 2).toInt() and 0xFFFF
-                    val sampleRate = bb.getInt(chunkDataStart.toInt() + 4)
-                    val bitsPerSample = bb.getShort(chunkDataStart.toInt() + 14).toInt() and 0xFFFF
-                    if (audioFormat != 1 || channels != 1 || sampleRate != SAMPLE_RATE || bitsPerSample != 16) {
-                        return FloatArray(0)
-                    }
-                    fmtValid = true
-                }
-                "data" -> {
-                    dataStart = chunkDataStart
-                    dataLen = chunkSize
-                    break
-                }
-            }
-            // RIFF chunks are word-aligned (padded by 1 byte if odd size)
-            pos = chunkEnd + (chunkSize and 1L)
-        }
-
-        if (!fmtValid || dataStart < 0L || dataLen < 2L) return FloatArray(0)
-        val nSamplesLong = dataLen / 2L
-        if (nSamplesLong > MAX_SAMPLES.toLong()) return FloatArray(0)
-        val nSamples = nSamplesLong.toInt()
-        val startInt = dataStart.toInt()
-
-        val out = FloatArray(nSamples)
-        for (i in 0 until nSamples) {
-            val s = bb.getShort(startInt + i * 2)
-            out[i] = s / 32768.0f
-        }
-        return out
+        val info = readWavInfo(file) ?: return FloatArray(0)
+        return readWavRangeFloat(file, info, 0, info.totalSamples)
     }
 }

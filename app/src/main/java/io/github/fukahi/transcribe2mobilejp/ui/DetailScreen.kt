@@ -95,6 +95,7 @@ fun DetailScreen(
     item: RecordingItem,
     playback: PlaybackState,
     isRetranscribing: Boolean,
+    retranscribeLabel: String? = null,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -255,7 +256,7 @@ fun DetailScreen(
                                 }
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = "再変換",
+                                    text = if (isRetranscribing && retranscribeLabel != null) retranscribeLabel else "再変換",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = AccentEmerald
                                 )
