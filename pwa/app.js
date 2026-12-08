@@ -1055,8 +1055,8 @@ function drawWaveBars(canvas, profile, progress = 0, bars = 32) {
     const x = i * (barW + gap);
     let color;
     if (headIdx >= 0 && i === headIdx) color = "#FF6B3D";
-    else if (headIdx >= 0 && i < headIdx) color = "#2EE6A6";
-    else if (v >= 0.5) color = "rgba(46,230,166,0.55)";
+    else if (headIdx >= 0 && i < headIdx) color = "#29C8FF";
+    else if (v >= 0.5) color = "rgba(41,200,255,0.55)";
     else color = "#3A4560";
     ctx.fillStyle = color;
     ctx.beginPath();
@@ -1087,7 +1087,7 @@ function drawWaveform() {
   const vis = appState.recAmps.slice(-maxSlots);
   const rightEdge = w - 8;
   const paused = appState.recPaused;
-  ctx.shadowColor = "rgba(46,230,166,0.55)";
+  ctx.shadowColor = "rgba(41,200,255,0.55)";
   ctx.shadowBlur = paused ? 0 : 8;
   for (let i = 0; i < vis.length; i++) {
     const fromRight = vis.length - 1 - i;
@@ -1097,7 +1097,7 @@ function drawWaveform() {
     const half = Math.max(1.5, amp * maxHalf);
     const age = fromRight / Math.max(1, maxSlots);
     const alpha = paused ? 0.3 : 0.25 + 0.75 * (1 - age);
-    ctx.fillStyle = amp > 0.6 ? `rgba(120,255,214,${alpha})` : `rgba(46,230,166,${alpha})`;
+    ctx.fillStyle = amp > 0.6 ? `rgba(140,232,255,${alpha})` : `rgba(41,200,255,${alpha})`;
     ctx.beginPath();
     ctx.roundRect(x, mid - half, barW, half * 2, barW / 2);
     ctx.fill();
@@ -1178,17 +1178,7 @@ function renderRecordingsList() {
   container.innerHTML = "";
   $("emptyState").classList.toggle("hidden", list.length > 0 || !appState.modelReady);
 
-  let lastMonth = null;
   for (const item of list) {
-    const m = formatMonth(item.createdAtMs);
-    if (m !== lastMonth) {
-      lastMonth = m;
-      const hdr = document.createElement("div");
-      hdr.className = "month-header";
-      hdr.textContent = m;
-      container.appendChild(hdr);
-    }
-
     const card = document.createElement("div");
     card.className = "rec-card";
     const isPlaying = appState.playingId === item.id && !appState.audioEl.paused;

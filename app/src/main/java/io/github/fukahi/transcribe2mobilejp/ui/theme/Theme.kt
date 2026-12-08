@@ -9,7 +9,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Dark palette: slate surfaces, emerald primary, amber accent
+// Dark palette: slate surfaces, azure blue primary, amber accent
 val BgCanvas = Color(0xFF0B0D12)
 val BgSurface = Color(0xFF121620)
 val BgSurface2 = Color(0xFF1A2030)
@@ -20,8 +20,8 @@ val TextPrimary = Color(0xFFF2F5FA)
 val TextSecondary = Color(0xFF94A0B8)
 val TextMuted = Color(0xFF64708A)
 
-val AccentEmerald = Color(0xFF2EE6A6)
-val AccentEmeraldSoft = Color(0x242EE6A6)
+val AccentEmerald = Color(0xFF29C8FF)
+val AccentEmeraldSoft = Color(0x2429C8FF)
 val AccentAmber = Color(0xFFFF6B3D)
 val AccentAmberSoft = Color(0x29FF6B3D)
 

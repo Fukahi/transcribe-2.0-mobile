@@ -92,10 +92,6 @@ fun HomeScreen(
         }
     }
 
-    val grouped = remember(filtered) {
-        filtered.groupBy { TimeFormatters.monthHeader(it.createdAtMs) }
-    }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -178,43 +174,18 @@ fun HomeScreen(
                     }
                 }
 
-                grouped.forEach { (monthLabel, itemsInMonth) ->
-                    item(key = "hdr_$monthLabel") {
-                        Row(
-                            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 0.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = 14.dp, height = 3.dp)
-                                    .clip(CircleShape)
-                                    .background(AccentEmerald)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = monthLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 1.sp
-                                ),
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                    items(itemsInMonth, key = { it.id }) { item ->
-                        val isActive = playback.activeId == item.id
-                        val progress = if (isActive && playback.durationMs > 0) {
-                            (playback.positionMs.toFloat() / playback.durationMs).coerceIn(0f, 1f)
-                        } else 0f
-                        RecordingCard(
-                            item = item,
-                            isPlaying = isActive && playback.isPlaying,
-                            playProgress = progress,
-                            onClick = { onOpenRecording(item.id) },
-                            onTogglePlay = { onTogglePlay(item) }
-                        )
-                    }
+                items(filtered, key = { it.id }) { item ->
+                    val isActive = playback.activeId == item.id
+                    val progress = if (isActive && playback.durationMs > 0) {
+                        (playback.positionMs.toFloat() / playback.durationMs).coerceIn(0f, 1f)
+                    } else 0f
+                    RecordingCard(
+                        item = item,
+                        isPlaying = isActive && playback.isPlaying,
+                        playProgress = progress,
+                        onClick = { onOpenRecording(item.id) },
+                        onTogglePlay = { onTogglePlay(item) }
+                    )
                 }
             }
         }
