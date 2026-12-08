@@ -1,6 +1,9 @@
-# Transcribe 2.0 Mobile JP
+# オフライン文字起こし (Transcribe 2.0 Mobile JP)
 
-Google Pixel レコーダーに着想を得た、**完全オフライン・日本語最適化の Android ローカル文字起こしレコーダー**（OSS / Apache 2.0）。
+Google Pixel レコーダーに着想を得た、**完全オフライン・日本語最適化の文字起こしレコーダー**（Android APK ＋ サーバー不要のブラウザ PWA / OSS Apache 2.0）。
+
+* **Web アプリ / PWA（サーバー不要・ブラウザ完結）**: https://fukahi.github.io/transcribe-2.0-mobile-jp/
+* **Android ネイティブ APK**: GitHub Actions / Releases から `arm64-v8a` APK をビルド可能
 
 Cohere のオープンウェイト音声認識モデル **[Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)**（450M パラメータ）を **[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)**（ggml C++ ネイティブ推論）と **Silero VAD v6.2** で端末内実行します。クラウド API・通信・ログインは一切不要です。
 

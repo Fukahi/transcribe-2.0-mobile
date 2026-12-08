@@ -1,0 +1,64 @@
+name: Deploy Offline PWA to GitHub Pages
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "pwa/**"
+      - ".github/workflows/deploy-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CRISPASR_WASM_URL: https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.57/crispasr-wasm.tar.gz
+  LIBWHISPER_JS_SHA256: 140b603375385a10fc18120eac3ff5de05a4649520c24ba77449c38d96b50875
+  LIBWHISPER_WASM_SHA256: 1f9b816f6cd0a13295848f651262c8a27e64195dd8d88aee2bd87326c7bda674
+
+jobs:
+  build-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch and verify CrispASR v0.8.57 WASM runtime
+        run: |
+          mkdir -p /tmp/crispasr-wasm pwa/wasm
+          curl -fSL "${CRISPASR_WASM_URL}" -o /tmp/crispasr-wasm.tar.gz
+          tar -xzf /tmp/crispasr-wasm.tar.gz -C /tmp/crispasr-wasm
+          cp /tmp/crispasr-wasm/crispasr-wasm/libwhisper.js pwa/wasm/libwhisper.js
+          cp /tmp/crispasr-wasm/crispasr-wasm/libwhisper.wasm pwa/wasm/libwhisper.wasm
+          cp /tmp/crispasr-wasm/crispasr-wasm/LICENSE pwa/wasm/LICENSE
+          cp /tmp/crispasr-wasm/crispasr-wasm/THIRD_PARTY_NOTICES.txt pwa/wasm/THIRD_PARTY_NOTICES.txt
+          echo "${LIBWHISPER_JS_SHA256}  pwa/wasm/libwhisper.js" | sha256sum -c -
+          echo "${LIBWHISPER_WASM_SHA256}  pwa/wasm/libwhisper.wasm" | sha256sum -c -
+          ls -lh pwa/wasm/
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: pwa
+
+  deploy-pages:
+    needs: build-pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

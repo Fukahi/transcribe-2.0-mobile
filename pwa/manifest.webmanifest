@@ -1,0 +1,19 @@
+{
+  "name": "オフライン文字起こし",
+  "short_name": "文字起こし",
+  "description": "Cohere Transcribe 2.0 Nano を使った完全オフライン・ブラウザ完結の日本語文字起こしレコーダー",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e1113",
+  "theme_color": "#0e1113",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

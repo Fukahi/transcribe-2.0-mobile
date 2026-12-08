@@ -12,8 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,8 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.fukahi.transcribe2mobilejp.audio.PlaybackState
@@ -78,7 +81,6 @@ private fun copySensitiveText(context: Context, label: String, text: String) {
     cm.setPrimaryClip(clip)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     item: RecordingItem,
@@ -266,29 +268,46 @@ fun DetailScreen(
                         .verticalScroll(rememberScrollState())
                 ) {
                     if (item.words.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            item.words.forEach { w ->
-                                val highlighted = isActive && currentMs in w.startMs..w.endMs
-                                Text(
-                                    text = w.text,
-                                    fontSize = 18.sp,
-                                    lineHeight = 30.sp,
-                                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (highlighted) RecorderColors.AccentBlue else RecorderColors.TextPrimary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (highlighted) RecorderColors.AccentBlue.copy(alpha = 0.16f)
-                                            else androidx.compose.ui.graphics.Color.Transparent
+                        val annotated = remember(item.words, isActive, currentMs) {
+                            buildAnnotatedString {
+                                item.words.forEachIndexed { idx, w ->
+                                    val highlighted = isActive && currentMs in w.startMs..w.endMs
+                                    val style = SpanStyle(
+                                        color = if (highlighted) RecorderColors.AccentBlue else RecorderColors.TextPrimary,
+                                        background = if (highlighted) {
+                                            RecorderColors.AccentBlue.copy(alpha = 0.2f)
+                                        } else {
+                                            androidx.compose.ui.graphics.Color.Transparent
+                                        },
+                                        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal
+                                    )
+                                    // Insert a space only between adjacent ASCII/Latin words
+                                    if (idx > 0) {
+                                        val prev = item.words[idx - 1].text
+                                        val prevIsAscii = prev.lastOrNull()?.let { it.isLetterOrDigit() && it.code < 128 } == true
+                                        val curIsAscii = w.text.firstOrNull()?.let { it.isLetterOrDigit() && it.code < 128 } == true
+                                        if (prevIsAscii && curIsAscii) {
+                                            append(" ")
+                                        }
+                                    }
+                                    withLink(
+                                        LinkAnnotation.Clickable(
+                                            tag = "w_$idx",
+                                            styles = TextLinkStyles(style = style),
+                                            linkInteractionListener = { onSeekTo(w.startMs) }
                                         )
-                                        .clickable { onSeekTo(w.startMs) }
-                                        .padding(horizontal = 2.dp, vertical = 1.dp)
-                                )
+                                    ) {
+                                        append(w.text)
+                                    }
+                                }
                             }
                         }
+                        Text(
+                            text = annotated,
+                            fontSize = 18.sp,
+                            lineHeight = 30.sp,
+                            color = RecorderColors.TextPrimary
+                        )
                     } else if (item.transcript.isNotBlank()) {
                         Text(
                             text = item.transcript,
