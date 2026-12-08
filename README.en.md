@@ -27,7 +27,7 @@ entirely inside your phone or browser. Recording and transcription both happen o
 no audio is sent to the cloud and no account is needed. The UI is in Japanese and the app is tuned for Japanese speech.
 
 - **Browser version (PWA, nothing to install)**: https://fukahi.github.io/transcribe-2.0-mobile-jp/
-- **Android (APK)**: download from [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases) or [build it yourself](#building)
+- **Android (APK)**: will be published on [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases) (first release in preparation); for now, [build it yourself](#building)
 
 > [!NOTE]
 > This is an independent, **unofficial** project. It is not affiliated with Cohere, transcribe.cpp or CrispASR.
@@ -35,10 +35,10 @@ no audio is sent to the cloud and no account is needed. The UI is in Japanese an
 ## Features
 
 - **On-device inference**: audio never leaves the device. After the one-time model download, the app works in airplane mode.
-- **Transcribe while you talk**: Silero VAD v6.2 detects utterance boundaries and shows text during recording; when you stop, the whole recording is finalized with word-level timestamps.
+- **Transcribe while you talk**: Silero VAD v6.2 detects utterance boundaries and shows text during recording; when you stop, the whole recording is finalized with timestamps (token-level for Japanese).
 - **Recording screen**: waveform on top and the live transcript below, with pause and discard.
 - **Recordings list**: each card shows a timeline bar of the speech segments; full-text search over titles and transcripts.
-- **Detail screen**: tap a word to play from that point; the current word is highlighted during playback.
+- **Detail screen**: tap the transcript to play from that point; the current position is highlighted during playback.
 - **Import audio files**: transcribe existing wav / mp3 / m4a and other files. On Android the app also accepts "Share" and "Open with" from other apps.
 - **Export**: copy or share the transcript, or copy it as SRT subtitles.
 - **Clean mode**: switch between a cleaned-up transcript (fillers removed) and a verbatim one.
@@ -57,6 +57,15 @@ no audio is sent to the cloud and no account is needed. The UI is in Japanese an
 |---|---|
 | Android | Android 9 (API 28) or later on an **arm64-v8a** device; about 0.5–1 GB of free storage for models |
 | Browser (PWA) | A browser with Service Worker, WebAssembly threads (SharedArrayBuffer / cross-origin isolation) and OPFS support; about 300–500 MB of free storage for models |
+
+## Known limitations
+
+- The Android app runs only on **arm64-v8a** devices (not on x86_64 or 32-bit devices).
+- The first run needs a model download of roughly 270–500 MB.
+- The UI is Japanese only.
+- Inference runs on the CPU only (no GPU / NPU).
+- The model itself does not stream, so the text shown while recording is transcribed per detected utterance and may differ from the final result after you stop.
+- Japanese timestamps are per token, not per word. The model's authors have evaluated timestamp accuracy only for English, French and Dutch (see the [model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)).
 
 ## Engines and models
 
