@@ -4,11 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Minimal Pixel-inspired coral record disc + subtle sound bars -->
+    <!-- Acoustic Studio: geometric 3-bar emerald wave emblem (inside the 66dp safe zone) -->
     <path
-        android:fillColor="#ED5C52"
-        android:pathData="M54,28 A26,26 0 1,0 54,80 A26,26 0 1,0 54,28 Z" />
+        android:fillColor="#2EE6A6"
+        android:pathData="M30,44 h10 a5,5 0 0 1 5,5 v10 a5,5 0 0 1 -5,5 h-10 a5,5 0 0 1 -5,-5 v-10 a5,5 0 0 1 5,-5 z" />
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M42,48 h4 v12 h-4 z M52,40 h4 v28 h-4 z M62,46 h4 v16 h-4 z" />
+        android:fillColor="#2EE6A6"
+        android:pathData="M49,32 h10 a5,5 0 0 1 5,5 v34 a5,5 0 0 1 -5,5 h-10 a5,5 0 0 1 -5,-5 v-34 a5,5 0 0 1 5,-5 z" />
+    <path
+        android:fillColor="#2EE6A6"
+        android:pathData="M68,40 h10 a5,5 0 0 1 5,5 v18 a5,5 0 0 1 -5,5 h-10 a5,5 0 0 1 -5,-5 v-18 a5,5 0 0 1 5,-5 z" />
 </vector>

@@ -1,7 +1,14 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,26 +28,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Subject
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -48,287 +55,371 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.fukahi.transcribe2mobilejp.data.TimeFormatters
-import io.github.fukahi.transcribe2mobilejp.ui.theme.RecorderColors
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentAmber
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentAmberSoft
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmerald
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmeraldSoft
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgCanvas
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BorderHairline
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextMuted
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextPrimary
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextSecondary
 
+/**
+ * Simultaneous split studio monitor: glowing mirrored waveform on top, live transcript below,
+ * three-button deck at the bottom.
+ */
 @Composable
 fun RecordingScreen(
     rec: ActiveRecordingState,
     liveStreamingEnabled: Boolean,
-    onToggleViewMode: (RecordingViewMode) -> Unit,
     onTogglePause: () -> Unit,
     onStop: () -> Unit,
-    onDiscard: () -> Unit
+    onDiscard: () -> Unit,
+    modelQuant: String = "",
+    threads: Int = 0
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(RecorderColors.Background)
+            .background(BgCanvas)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 16.dp, vertical = 8.dp)
     ) {
-        // Minimal Pixel Recorder top bar
+        // Top bar: REC badge + model/thread badge, large tabular timer beneath
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(36.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = rec.title,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Normal
-                ),
-                color = RecorderColors.TextPrimary,
-                modifier = Modifier.padding(start = 6.dp)
-            )
-            IconButton(
-                onClick = onDiscard,
-                enabled = !rec.isFinalizing
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "破棄",
-                    tint = RecorderColors.TextPrimary
+            RecBadge(isPaused = rec.isPaused)
+            if (modelQuant.isNotEmpty()) {
+                MetaPill(
+                    text = if (threads > 0) "${quantShort(modelQuant)} · ${threads}T" else quantShort(modelQuant),
+                    contentColor = TextSecondary
                 )
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Text(
+            text = TimeFormatters.recordingTimer(rec.elapsedMs),
+            color = if (rec.isPaused) TextSecondary else TextPrimary,
+            fontSize = 56.sp,
+            fontWeight = FontWeight.Light,
+            letterSpacing = (-1).sp,
+            style = MaterialTheme.typography.headlineLarge.copy(
+                fontSize = 56.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            modifier = Modifier.padding(start = 2.dp, top = 2.dp, bottom = 10.dp)
+        )
 
-        // Main rounded dark canvas (Waveform or Live Transcript)
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            shape = RoundedCornerShape(28.dp),
-            color = RecorderColors.Surface
+                .weight(1f)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                when (rec.viewMode) {
-                    RecordingViewMode.WAVEFORM -> {
-                        ScrollingDotWaveform(
-                            amplitudes = rec.amplitudes,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(vertical = 24.dp)
-                        )
-                    }
-                    RecordingViewMode.TRANSCRIPT -> {
-                        LiveTranscriptCanvas(
-                            rec = rec,
-                            liveStreamingEnabled = liveStreamingEnabled
-                        )
-                    }
-                }
-
-                if (rec.isFinalizing) {
-                    Box(
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Upper ~38%: mirrored glowing waveform + VAD status
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.38f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(BgSurface)
+                        .border(BorderStroke(1.dp, BorderHairline), RoundedCornerShape(20.dp))
+                ) {
+                    MirroredGlowWaveform(
+                        amplitudes = rec.amplitudes,
+                        active = !rec.isPaused,
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(RecorderColors.Background.copy(alpha = 0.78f)),
-                        contentAlignment = Alignment.Center
+                            .padding(vertical = 12.dp)
+                    )
+                    VadStatusBadge(
+                        speaking = rec.vadSpeaking && !rec.isPaused,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                    )
+                }
+
+                // Lower ~62%: simultaneous live transcript
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.62f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(BgSurface)
+                        .border(BorderStroke(1.dp, BorderHairline), RoundedCornerShape(20.dp))
+                ) {
+                    LiveTranscriptPane(
+                        rec = rec,
+                        liveStreamingEnabled = liveStreamingEnabled
+                    )
+                }
+            }
+
+            if (rec.isFinalizing) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(BgCanvas.copy(alpha = 0.82f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                color = RecorderColors.AccentBlue,
-                                strokeWidth = 3.dp
-                            )
-                            Text(
-                                text = "高精度で文字起こし中...",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = RecorderColors.TextPrimary
-                            )
-                        }
+                        CircularProgressIndicator(
+                            color = AccentEmerald,
+                            strokeWidth = 3.dp
+                        )
+                        Text(
+                            text = "高精度で文字起こし中...",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TextPrimary
+                        )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(18.dp))
 
-        // Pill 2-way toggle: [ Waveform | Transcript ]
-        Surface(
-            shape = CircleShape,
-            color = RecorderColors.Surface
-        ) {
-            Row(
-                modifier = Modifier.padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TogglePillItem(
-                    selected = rec.viewMode == RecordingViewMode.WAVEFORM,
-                    icon = Icons.Rounded.GraphicEq,
-                    contentDesc = "波形",
-                    onClick = { onToggleViewMode(RecordingViewMode.WAVEFORM) }
-                )
-                TogglePillItem(
-                    selected = rec.viewMode == RecordingViewMode.TRANSCRIPT,
-                    icon = Icons.Rounded.Subject,
-                    contentDesc = "文字起こし",
-                    onClick = { onToggleViewMode(RecordingViewMode.TRANSCRIPT) }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(22.dp))
-
-        // Red indicator dot + large tabular timer (00:00.8)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (rec.isPaused) RecorderColors.TextMuted else RecorderColors.RecordCoral
-                    )
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = TimeFormatters.recordingTimer(rec.elapsedMs),
-                fontSize = 44.sp,
-                fontWeight = FontWeight.Normal,
-                letterSpacing = (-0.5).sp,
-                color = RecorderColors.TextPrimary,
-                style = MaterialTheme.typography.headlineLarge.copy(
-                    fontFeatureSettings = "tnum"
-                )
-            )
-        }
-
-        Spacer(Modifier.height(26.dp))
-
-        // Side-by-side large pill controls: [ || 一時停止 ] [ ■ 停止 ]
-        Row(
+        StudioDeck(
+            isPaused = rec.isPaused,
+            enabled = !rec.isFinalizing,
+            onDiscard = onDiscard,
+            onTogglePause = onTogglePause,
+            onStop = onStop,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(68.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = !rec.isFinalizing, onClick = onTogglePause),
-                shape = CircleShape,
-                color = RecorderColors.SurfaceElevated
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = if (rec.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = null,
-                        tint = RecorderColors.TextPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (rec.isPaused) "再開" else "一時停止",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = RecorderColors.TextPrimary
-                    )
-                }
-            }
-
-            Surface(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(68.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = !rec.isFinalizing, onClick = onStop),
-                shape = CircleShape,
-                color = RecorderColors.StopPillBg
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Stop,
-                        contentDescription = null,
-                        tint = RecorderColors.StopPillContent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "停止",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = RecorderColors.StopPillContent
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TogglePillItem(
-    selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDesc: String,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .size(width = 56.dp, height = 44.dp)
-            .clip(CircleShape)
-            .background(if (selected) RecorderColors.ToggleActive else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDesc,
-            tint = if (selected) RecorderColors.ToggleActiveIcon else RecorderColors.TextSecondary,
-            modifier = Modifier.size(22.dp)
+                .padding(bottom = 8.dp)
         )
     }
 }
 
 @Composable
-private fun ScrollingDotWaveform(
+private fun RecBadge(isPaused: Boolean) {
+    val transition = rememberInfiniteTransition(label = "rec_pulse")
+    val pulse by transition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 760),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "rec_pulse_alpha"
+    )
+    val tint = if (isPaused) TextSecondary else AccentAmber
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (isPaused) BgSurface else AccentAmberSoft)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .alpha(if (isPaused) 1f else pulse)
+                .clip(CircleShape)
+                .background(tint)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (isPaused) "PAUSED" else "REC",
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.6.sp
+        )
+    }
+}
+
+@Composable
+private fun VadStatusBadge(speaking: Boolean, modifier: Modifier = Modifier) {
+    MetaPill(
+        text = if (speaking) "発話検出" else "音声待機中",
+        modifier = modifier,
+        contentColor = if (speaking) AccentEmerald else TextMuted,
+        containerColor = if (speaking) AccentEmeraldSoft else BgCanvas.copy(alpha = 0.6f),
+        borderColor = if (speaking) Color.Transparent else BorderHairline,
+        dotColor = if (speaking) AccentEmerald else TextMuted
+    )
+}
+
+@Composable
+private fun StudioDeck(
+    isPaused: Boolean,
+    enabled: Boolean,
+    onDiscard: () -> Unit,
+    onTogglePause: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Left: discard (subtle bordered squircle)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(BgSurface)
+                    .border(BorderStroke(1.dp, BorderHairline), RoundedCornerShape(18.dp))
+                    .clickable(enabled = enabled, onClick = onDiscard),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "破棄",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(text = "破棄", color = TextMuted, fontSize = 11.sp)
+        }
+
+        // Center: pause / resume (outlined ring)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(CircleShape)
+                    .border(
+                        BorderStroke(2.dp, if (isPaused) AccentEmerald else TextSecondary),
+                        CircleShape
+                    )
+                    .clickable(enabled = enabled, onClick = onTogglePause),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                    contentDescription = if (isPaused) "再開" else "一時停止",
+                    tint = if (isPaused) AccentEmerald else TextPrimary,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = if (isPaused) "再開" else "一時停止",
+                color = TextMuted,
+                fontSize = 11.sp
+            )
+        }
+
+        // Right: finish & save (bold amber CTA)
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(60.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(if (enabled) AccentAmber else BorderHairline)
+                .clickable(enabled = enabled, onClick = onStop),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = BgCanvas,
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "完了して保存",
+                color = BgCanvas,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+    }
+}
+
+/** Scrolling mirrored bars with an emerald gradient and a soft glow halo. */
+@Composable
+private fun MirroredGlowWaveform(
     amplitudes: List<Float>,
+    active: Boolean,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         val barWidth = 5.dp.toPx()
-        val gap = 7.dp.toPx()
+        val gap = 4.dp.toPx()
         val step = barWidth + gap
-        val centerY = size.height * 0.56f
-        val maxBarH = size.height * 0.44f
-        val minDotH = barWidth // circular dot when silent
+        val centerY = size.height / 2f
+        val maxHalf = size.height * 0.46f
+        val minHalf = barWidth / 2f + 1f
+
+        // Hairline center axis
+        drawLine(
+            color = AccentEmerald.copy(alpha = 0.16f),
+            start = Offset(0f, centerY),
+            end = Offset(size.width, centerY),
+            strokeWidth = 1.dp.toPx()
+        )
 
         val maxSlots = ((size.width - 24.dp.toPx()) / step).toInt().coerceAtLeast(1)
         val visible = amplitudes.takeLast(maxSlots)
         val rightEdge = size.width - 12.dp.toPx()
+        val baseAlpha = if (active) 1f else 0.4f
 
         for (idx in visible.indices) {
             val fromRight = visible.size - 1 - idx
             val x = rightEdge - (fromRight * step) - barWidth
             if (x < 0f) continue
             val amp = visible[idx].coerceIn(0f, 1f)
-            val barH = (minDotH + amp * (maxBarH - minDotH)).coerceAtLeast(minDotH)
-            val top = centerY - barH / 2f
+            val half = (minHalf + amp * (maxHalf - minHalf)).coerceAtLeast(minHalf)
+            // Fade older bars toward the left edge
+            val fade = (0.35f + 0.65f * (idx + 1f) / visible.size) * baseAlpha
+
+            // Glow halo
             drawRoundRect(
-                color = RecorderColors.SpeechBarActive.copy(alpha = 0.85f),
-                topLeft = Offset(x, top),
-                size = Size(barWidth, barH),
+                color = AccentEmerald.copy(alpha = 0.14f * fade),
+                topLeft = Offset(x - 2.dp.toPx(), centerY - half - 3.dp.toPx()),
+                size = Size(barWidth + 4.dp.toPx(), half * 2f + 6.dp.toPx()),
+                cornerRadius = CornerRadius(barWidth, barWidth)
+            )
+            // Upper half: bright at the center, fades at the tip
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        AccentEmerald.copy(alpha = 0.35f * fade),
+                        AccentEmerald.copy(alpha = fade)
+                    ),
+                    startY = centerY - half,
+                    endY = centerY
+                ),
+                topLeft = Offset(x, centerY - half),
+                size = Size(barWidth, half),
+                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+            )
+            // Lower half: mirrored
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        AccentEmerald.copy(alpha = fade),
+                        AccentEmerald.copy(alpha = 0.35f * fade)
+                    ),
+                    startY = centerY,
+                    endY = centerY + half
+                ),
+                topLeft = Offset(x, centerY),
+                size = Size(barWidth, half),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
         }
@@ -336,7 +427,7 @@ private fun ScrollingDotWaveform(
 }
 
 @Composable
-private fun LiveTranscriptCanvas(
+private fun LiveTranscriptPane(
     rec: ActiveRecordingState,
     liveStreamingEnabled: Boolean
 ) {
@@ -348,23 +439,25 @@ private fun LiveTranscriptCanvas(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp)
+            .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(width = 12.dp, height = 3.dp)
+                    .clip(CircleShape)
+                    .background(AccentEmerald)
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
-                text = if (!liveStreamingEnabled) "録音停止後に一括文字起こし"
-                else if (rec.vadSpeaking) "発話を検出中"
-                else "音声待機中",
+                text = if (liveStreamingEnabled) "ライブ文字起こし" else "録音停止後に一括文字起こし",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (rec.vadSpeaking) RecorderColors.AccentBlue else RecorderColors.TextMuted
+                color = TextSecondary,
+                letterSpacing = 1.sp
             )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
 
         Box(
             modifier = Modifier
@@ -376,17 +469,17 @@ private fun LiveTranscriptCanvas(
                     text = if (liveStreamingEnabled) {
                         "話しかけるとリアルタイムで文字起こしが表示されます..."
                     } else {
-                        "停止ボタンを押すと高精度に一括文字起こしします。"
+                        "「完了して保存」を押すと高精度に一括文字起こしします。"
                     },
                     style = MaterialTheme.typography.bodyLarge,
-                    color = RecorderColors.TextMuted
+                    color = TextMuted
                 )
             } else {
                 Text(
                     text = buildAnnotatedString {
                         append(rec.committedText)
                         if (rec.partialText.isNotBlank()) {
-                            withStyle(SpanStyle(color = RecorderColors.AccentBlue)) {
+                            withStyle(SpanStyle(color = AccentEmerald)) {
                                 append(rec.partialText)
                             }
                         }

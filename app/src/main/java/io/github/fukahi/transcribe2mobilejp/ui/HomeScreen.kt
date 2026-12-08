@@ -1,14 +1,17 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,10 +28,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -42,9 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -54,8 +57,17 @@ import androidx.compose.ui.unit.sp
 import io.github.fukahi.transcribe2mobilejp.audio.PlaybackState
 import io.github.fukahi.transcribe2mobilejp.data.RecordingItem
 import io.github.fukahi.transcribe2mobilejp.data.TimeFormatters
-import io.github.fukahi.transcribe2mobilejp.data.VadSpan
-import io.github.fukahi.transcribe2mobilejp.ui.theme.RecorderColors
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentAmber
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentAmberSoft
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmerald
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmeraldSoft
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgCanvas
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface2
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BorderHairline
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextMuted
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextPrimary
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextSecondary
 
 @Composable
 fun HomeScreen(
@@ -84,22 +96,32 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RecorderColors.Background)
+            .background(BgCanvas)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // Top Pixel-Recorder-style pill search bar
-            SearchPillBar(
-                query = state.searchQuery,
-                onQueryChange = onSearchChange,
+            StudioHeader(
+                modelReady = state.modelReady,
+                modelLoading = state.modelLoading,
+                threads = state.settings.threads,
                 onOpenSettings = onOpenSettings,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
             )
+
+            StudioSearchBar(
+                query = state.searchQuery,
+                onQueryChange = onSearchChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            )
+
+            Spacer(Modifier.height(8.dp))
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -107,7 +129,7 @@ fun HomeScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 4.dp,
-                    bottom = 136.dp
+                    bottom = 140.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -126,20 +148,22 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 96.dp),
+                                .padding(top = 80.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                StudioEmblem(tileSize = 56.dp)
+                                Spacer(Modifier.height(16.dp))
                                 Text(
                                     text = if (state.searchQuery.isBlank()) "まだ録音がありません" else "一致する録音がありません",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = RecorderColors.TextSecondary
+                                    color = TextSecondary
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "下の赤いボタンから完全オフラインで録音・文字起こしできます",
+                                    text = "下の「録音を開始」から完全オフラインで録音・文字起こしできます",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = RecorderColors.TextMuted
+                                    color = TextMuted
                                 )
                             }
                         }
@@ -148,15 +172,27 @@ fun HomeScreen(
 
                 grouped.forEach { (monthLabel, itemsInMonth) ->
                     item(key = "hdr_$monthLabel") {
-                        Text(
-                            text = monthLabel,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = RecorderColors.TextPrimary,
-                            modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 0.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 14.dp, height = 3.dp)
+                                    .clip(CircleShape)
+                                    .background(AccentEmerald)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = monthLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp
+                                ),
+                                color = TextSecondary
+                            )
+                        }
                     }
                     items(itemsInMonth, key = { it.id }) { item ->
                         val isActive = playback.activeId == item.id
@@ -175,14 +211,25 @@ fun HomeScreen(
             }
         }
 
-        // Pixel-Recorder-style floating coral record button
+        // Bottom frosted dock with pill record CTA
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            BgCanvas.copy(alpha = 0.88f),
+                            BgCanvas
+                        )
+                    )
+                )
                 .navigationBarsPadding()
-                .padding(bottom = 22.dp)
+                .padding(top = 36.dp, bottom = 18.dp),
+            contentAlignment = Alignment.Center
         ) {
-            RecordFloatingButton(
+            RecordPillButton(
                 enabled = !state.downloadProgress.active && !state.modelLoading,
                 onClick = onStartRecord
             )
@@ -191,64 +238,119 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SearchPillBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
+private fun StudioHeader(
+    modelReady: Boolean,
+    modelLoading: Boolean,
+    threads: Int,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.height(54.dp),
-        shape = CircleShape,
-        color = RecorderColors.SearchBar
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 18.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "検索",
-                tint = RecorderColors.TextSecondary,
-                modifier = Modifier.size(22.dp)
+        StudioEmblem(tileSize = 42.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "オフライン文字起こし",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.width(12.dp))
-            Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "録音を検索",
-                        color = RecorderColors.TextSecondary,
-                        fontSize = 16.sp
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = RecorderColors.TextPrimary,
-                        fontSize = 16.sp
-                    ),
-                    cursorBrush = SolidColor(RecorderColors.AccentBlue),
-                    modifier = Modifier.fillMaxWidth()
+            Spacer(Modifier.height(5.dp))
+            when {
+                modelReady -> MetaPill(
+                    text = "ARM64 · ${threads}T",
+                    contentColor = AccentEmerald,
+                    containerColor = AccentEmeraldSoft,
+                    borderColor = Color.Transparent,
+                    dotColor = AccentEmerald
+                )
+                modelLoading -> MetaPill(
+                    text = "読込中",
+                    contentColor = AccentAmber,
+                    containerColor = AccentAmberSoft,
+                    borderColor = Color.Transparent,
+                    dotColor = AccentAmber
+                )
+                else -> MetaPill(
+                    text = "未読込",
+                    contentColor = AccentAmber,
+                    containerColor = AccentAmberSoft,
+                    borderColor = Color.Transparent,
+                    dotColor = AccentAmber
                 )
             }
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "クリア",
-                        tint = RecorderColors.TextSecondary
-                    )
-                }
+        }
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(BgSurface)
+                .border(BorderStroke(1.dp, BorderHairline), RoundedCornerShape(13.dp))
+                .clickable(onClick = onOpenSettings),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = "設定",
+                tint = TextSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StudioSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .height(50.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(BgSurface)
+            .border(BorderStroke(1.dp, BorderHairline), RoundedCornerShape(14.dp))
+            .padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = "検索",
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "録音・文字起こしを検索",
+                    color = TextMuted,
+                    fontSize = 15.sp
+                )
             }
-            IconButton(onClick = onOpenSettings) {
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(
+                    color = TextPrimary,
+                    fontSize = 15.sp
+                ),
+                cursorBrush = SolidColor(AccentEmerald),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(onClick = { onQueryChange("") }) {
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "設定",
-                    tint = RecorderColors.TextSecondary
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "クリア",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -263,8 +365,9 @@ private fun ModelStatusCard(
     val prog = state.downloadProgress
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = RecorderColors.Surface
+        shape = RoundedCornerShape(18.dp),
+        color = BgSurface,
+        border = BorderStroke(1.dp, BorderHairline)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -285,8 +388,8 @@ private fun ModelStatusCard(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(CircleShape),
-                    color = RecorderColors.AccentBlue,
-                    trackColor = RecorderColors.SurfaceElevated
+                    color = AccentEmerald,
+                    trackColor = BgSurface2
                 )
             } else if (state.modelLoading) {
                 Text(
@@ -298,8 +401,8 @@ private fun ModelStatusCard(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(CircleShape),
-                    color = RecorderColors.AccentBlue,
-                    trackColor = RecorderColors.SurfaceElevated
+                    color = AccentEmerald,
+                    trackColor = BgSurface2
                 )
             } else {
                 Text(
@@ -313,16 +416,16 @@ private fun ModelStatusCard(
                 if (prog.error != null) {
                     Text(
                         text = prog.error,
-                        color = RecorderColors.RecordCoral,
+                        color = AccentAmber,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
                 Button(
                     onClick = onDownload,
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RecorderColors.AccentBlue,
-                        contentColor = RecorderColors.ToggleActiveIcon
+                        containerColor = AccentEmerald,
+                        contentColor = BgCanvas
                     )
                 ) {
                     Icon(
@@ -346,150 +449,148 @@ private fun RecordingCard(
     onClick: () -> Unit,
     onTogglePlay: () -> Unit
 ) {
-    Surface(
+    val shape = RoundedCornerShape(18.dp)
+    val speed = speedMultiplierLabel(item.durationMs, item.inferenceMs)
+
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(26.dp),
-        color = RecorderColors.Surface
+            .height(IntrinsicSize.Min)
+            .clip(shape)
+            .background(BgSurface)
+            .border(BorderStroke(1.dp, BorderHairline), shape)
+            .clickable(onClick = onClick)
     ) {
+        // 3dp vertical accent stripe
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .background(if (isPlaying) AccentAmber else AccentEmerald)
+        )
+
         Column(
-            modifier = Modifier.padding(start = 20.dp, end = 14.dp, top = 18.dp, bottom = 18.dp)
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = onTogglePlay,
-                    modifier = Modifier.size(40.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 17.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = TimeFormatters.dateSubtitle(item.createdAtMs),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                        color = TextMuted
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (isPlaying) AccentAmberSoft else AccentEmeraldSoft)
+                        .clickable(onClick = onTogglePlay),
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "一時停止" else "再生",
-                        tint = RecorderColors.AccentBlue,
-                        modifier = Modifier.size(26.dp)
+                        tint = if (isPlaying) AccentAmber else AccentEmerald,
+                        modifier = Modifier.size(24.dp)
                     )
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(12.dp))
 
-            Row(
+            WaveformSparkline(
+                seedKey = item.id,
+                spans = item.vadSpans,
+                playProgress = playProgress,
+                barCount = 32,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = TimeFormatters.dateSubtitle(item.createdAtMs),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
+                    .height(34.dp)
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MetaPill(
                     text = TimeFormatters.durationMmSs(item.durationMs),
-                    style = MaterialTheme.typography.bodyMedium
+                    contentColor = TextPrimary
                 )
+                MetaPill(
+                    text = quantShort(item.modelQuant),
+                    contentColor = TextSecondary
+                )
+                if (speed != null) {
+                    MetaPill(
+                        text = speed,
+                        contentColor = AccentEmerald,
+                        containerColor = AccentEmeraldSoft,
+                        borderColor = Color.Transparent
+                    )
+                }
             }
 
             if (item.transcript.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = item.transcript,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = RecorderColors.TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(end = 8.dp)
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    color = TextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Pixel-Recorder-style horizontal speech activity timeline bar
-            SpeechTimelineBar(
-                spans = item.vadSpans,
-                playProgress = playProgress,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 8.dp)
-                    .height(4.dp)
-            )
         }
     }
 }
 
 @Composable
-fun SpeechTimelineBar(
-    spans: List<VadSpan>,
-    playProgress: Float,
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val h = size.height
-        val r = CornerRadius(h / 2f, h / 2f)
-        // Silent baseline
-        drawRoundRect(
-            color = RecorderColors.SpeechBarSilent,
-            topLeft = Offset.Zero,
-            size = Size(size.width, h),
-            cornerRadius = r
-        )
-        // Speech segments from Silero VAD
-        for (span in spans) {
-            val sx = (span.startFraction * size.width).coerceIn(0f, size.width)
-            val ex = (span.endFraction * size.width).coerceIn(sx + h, size.width)
-            drawRoundRect(
-                color = RecorderColors.SpeechBarActive,
-                topLeft = Offset(sx, 0f),
-                size = Size((ex - sx).coerceAtLeast(h), h),
-                cornerRadius = r
-            )
-        }
-        // Playback progress highlight
-        if (playProgress > 0f) {
-            val px = (playProgress * size.width).coerceIn(0f, size.width)
-            drawRoundRect(
-                color = RecorderColors.RecordCoral,
-                topLeft = Offset.Zero,
-                size = Size(px.coerceAtLeast(h), h),
-                cornerRadius = r
-            )
-        }
-    }
-}
-
-@Composable
-private fun RecordFloatingButton(
+private fun RecordPillButton(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
+    Row(
         modifier = Modifier
-            .size(76.dp)
+            .height(58.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
-        shape = CircleShape,
-        color = if (enabled) RecorderColors.RecordCoral else RecorderColors.SurfaceElevated,
-        shadowElevation = 8.dp
+            .background(if (enabled) AccentEmerald else BgSurface2)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(start = 10.dp, end = 26.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (enabled) RecorderColors.RecordCoralInner else RecorderColors.TextMuted
-                    )
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(if (enabled) BgCanvas else BgSurface),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Mic,
+                contentDescription = null,
+                tint = if (enabled) AccentAmber else TextMuted,
+                modifier = Modifier.size(22.dp)
             )
         }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = "録音を開始",
+            color = if (enabled) BgCanvas else TextMuted,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp
+        )
     }
 }

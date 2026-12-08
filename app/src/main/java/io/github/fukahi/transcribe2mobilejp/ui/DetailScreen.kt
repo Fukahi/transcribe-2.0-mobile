@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.PersistableBundle
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,7 +67,16 @@ import androidx.compose.ui.unit.sp
 import io.github.fukahi.transcribe2mobilejp.audio.PlaybackState
 import io.github.fukahi.transcribe2mobilejp.data.RecordingItem
 import io.github.fukahi.transcribe2mobilejp.data.TimeFormatters
-import io.github.fukahi.transcribe2mobilejp.ui.theme.RecorderColors
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentAmber
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmerald
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmeraldSoft
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgCanvas
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface2
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BorderHairline
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextMuted
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextPrimary
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextSecondary
 
 private fun copySensitiveText(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -108,7 +117,7 @@ fun DetailScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(RecorderColors.Background)
+            .background(BgCanvas)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
@@ -123,7 +132,7 @@ fun DetailScreen(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "戻る",
-                    tint = RecorderColors.TextPrimary
+                    tint = TextPrimary
                 )
             }
             Text(
@@ -139,7 +148,7 @@ fun DetailScreen(
                 Icon(
                     imageVector = Icons.Rounded.Edit,
                     contentDescription = "名前変更",
-                    tint = RecorderColors.TextSecondary
+                    tint = TextSecondary
                 )
             }
             IconButton(onClick = {
@@ -149,7 +158,7 @@ fun DetailScreen(
                 Icon(
                     imageVector = Icons.Rounded.ContentCopy,
                     contentDescription = "コピー",
-                    tint = RecorderColors.TextSecondary
+                    tint = TextSecondary
                 )
             }
             IconButton(onClick = {
@@ -162,14 +171,14 @@ fun DetailScreen(
                 Icon(
                     imageVector = Icons.Rounded.Share,
                     contentDescription = "文字起こし本文を共有",
-                    tint = RecorderColors.TextSecondary
+                    tint = TextSecondary
                 )
             }
             IconButton(onClick = { showDeleteDialog = true }) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "削除",
-                    tint = RecorderColors.TextSecondary
+                    tint = TextSecondary
                 )
             }
         }
@@ -180,8 +189,9 @@ fun DetailScreen(
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 16.dp, vertical = 6.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = RecorderColors.Surface
+            shape = RoundedCornerShape(20.dp),
+            color = BgSurface,
+            border = BorderStroke(1.dp, BorderHairline)
         ) {
             Column(
                 modifier = Modifier
@@ -202,13 +212,13 @@ fun DetailScreen(
                     Text(
                         text = speedText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = RecorderColors.TextMuted
+                        color = TextMuted
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
                             shape = CircleShape,
-                            color = RecorderColors.SurfaceElevated,
+                            color = BgSurface2,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable {
@@ -220,13 +230,13 @@ fun DetailScreen(
                             Text(
                                 text = "SRTコピー",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = RecorderColors.TextPrimary,
+                                color = TextPrimary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                         Surface(
                             shape = CircleShape,
-                            color = RecorderColors.SurfaceElevated,
+                            color = BgSurface2,
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable(enabled = !isRetranscribing, onClick = onRetranscribe)
@@ -239,13 +249,13 @@ fun DetailScreen(
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(12.dp),
                                         strokeWidth = 2.dp,
-                                        color = RecorderColors.AccentBlue
+                                        color = AccentEmerald
                                     )
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
-                                        tint = RecorderColors.AccentBlue,
+                                        tint = AccentEmerald,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -253,7 +263,7 @@ fun DetailScreen(
                                 Text(
                                     text = "再変換",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = RecorderColors.AccentBlue
+                                    color = AccentEmerald
                                 )
                             }
                         }
@@ -273,9 +283,9 @@ fun DetailScreen(
                                 item.words.forEachIndexed { idx, w ->
                                     val highlighted = isActive && currentMs in w.startMs..w.endMs
                                     val style = SpanStyle(
-                                        color = if (highlighted) RecorderColors.AccentBlue else RecorderColors.TextPrimary,
+                                        color = if (highlighted) AccentEmerald else TextPrimary,
                                         background = if (highlighted) {
-                                            RecorderColors.AccentBlue.copy(alpha = 0.2f)
+                                            AccentEmeraldSoft
                                         } else {
                                             androidx.compose.ui.graphics.Color.Transparent
                                         },
@@ -306,7 +316,7 @@ fun DetailScreen(
                             text = annotated,
                             fontSize = 18.sp,
                             lineHeight = 30.sp,
-                            color = RecorderColors.TextPrimary
+                            color = TextPrimary
                         )
                     } else if (item.transcript.isNotBlank()) {
                         Text(
@@ -320,41 +330,36 @@ fun DetailScreen(
                         Text(
                             text = "音声が検出されませんでした",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = RecorderColors.TextMuted
+                            color = TextMuted
                         )
                     }
                 }
             }
         }
 
-        // Bottom playback dock
+        // Bottom playback dock: multi-bar waveform scrubber + transport
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            shape = RoundedCornerShape(26.dp),
-            color = RecorderColors.Surface
+            shape = RoundedCornerShape(20.dp),
+            color = BgSurface,
+            border = BorderStroke(1.dp, BorderHairline)
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
-                SpeechTimelineBar(
+                WaveformSparkline(
+                    seedKey = item.id,
                     spans = item.vadSpans,
                     playProgress = playProgress,
+                    barCount = 48,
+                    onScrub = { frac -> onSeekTo((frac * totalMs).toLong()) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(52.dp)
                 )
-                Slider(
-                    value = playProgress,
-                    onValueChange = { frac -> onSeekTo((frac * totalMs).toLong()) },
-                    colors = SliderDefaults.colors(
-                        thumbColor = RecorderColors.AccentBlue,
-                        activeTrackColor = RecorderColors.AccentBlue,
-                        inactiveTrackColor = RecorderColors.SurfaceElevated
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -362,28 +367,32 @@ fun DetailScreen(
                 ) {
                     Text(
                         text = TimeFormatters.durationMmSs(currentMs),
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                     Surface(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(56.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onTogglePlay),
                         shape = CircleShape,
-                        color = RecorderColors.AccentBlue
+                        color = AccentEmerald
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (isPlaying) "一時停止" else "再生",
-                                tint = RecorderColors.ToggleActiveIcon,
-                                modifier = Modifier.size(28.dp)
+                                tint = BgCanvas,
+                                modifier = Modifier.size(30.dp)
                             )
                         }
                     }
                     Text(
                         text = TimeFormatters.durationMmSs(item.durationMs),
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFeatureSettings = "tnum"
+                        )
                     )
                 }
             }
@@ -393,8 +402,8 @@ fun DetailScreen(
     if (showRenameDialog) {
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
-            containerColor = RecorderColors.Surface,
-            title = { Text("タイトルを編集", color = RecorderColors.TextPrimary) },
+            containerColor = BgSurface,
+            title = { Text("タイトルを編集", color = TextPrimary) },
             text = {
                 OutlinedTextField(
                     value = titleInput,
@@ -417,14 +426,14 @@ fun DetailScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            containerColor = RecorderColors.Surface,
-            title = { Text("この録音を削除しますか？", color = RecorderColors.TextPrimary) },
-            text = { Text("音声ファイルと文字起こし結果が端末から完全に削除されます。", color = RecorderColors.TextSecondary) },
+            containerColor = BgSurface,
+            title = { Text("この録音を削除しますか？", color = TextPrimary) },
+            text = { Text("音声ファイルと文字起こし結果が端末から完全に削除されます。", color = TextSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     showDeleteDialog = false
                     onDelete()
-                }) { Text("削除", color = RecorderColors.RecordCoral) }
+                }) { Text("削除", color = AccentAmber) }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteDialog = false }) { Text("キャンセル") }

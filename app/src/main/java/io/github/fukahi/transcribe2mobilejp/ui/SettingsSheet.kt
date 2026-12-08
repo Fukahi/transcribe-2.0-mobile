@@ -1,5 +1,6 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,7 +34,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.fukahi.transcribe2mobilejp.data.AppSettings
 import io.github.fukahi.transcribe2mobilejp.data.ModelQuant
-import io.github.fukahi.transcribe2mobilejp.ui.theme.RecorderColors
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmerald
+import io.github.fukahi.transcribe2mobilejp.ui.theme.AccentEmeraldSoft
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgCanvas
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgSurface2
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BorderHairline
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextMuted
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextPrimary
+import io.github.fukahi.transcribe2mobilejp.ui.theme.TextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,7 +56,8 @@ fun SettingsSheet(
     val settings = state.settings
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = RecorderColors.Surface
+        containerColor = BgSurface,
+        contentColor = TextPrimary
     ) {
         Column(
             modifier = Modifier
@@ -70,8 +81,9 @@ fun SettingsSheet(
                     val selected = settings.selectedQuant == quant
                     val downloaded = quant in state.downloadedQuants
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (selected) RecorderColors.SurfaceElevated else RecorderColors.Background,
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) AccentEmeraldSoft else BgCanvas,
+                        border = BorderStroke(1.dp, if (selected) AccentEmerald else BorderHairline),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -101,7 +113,7 @@ fun SettingsSheet(
                                         Icon(
                                             imageVector = Icons.Rounded.CheckCircle,
                                             contentDescription = "選択中",
-                                            tint = RecorderColors.AccentBlue,
+                                            tint = AccentEmerald,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
@@ -109,7 +121,7 @@ fun SettingsSheet(
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
                                             contentDescription = "モデル削除",
-                                            tint = RecorderColors.TextMuted
+                                            tint = TextMuted
                                         )
                                     }
                                 }
@@ -118,7 +130,7 @@ fun SettingsSheet(
                                     Icon(
                                         imageVector = Icons.Rounded.Download,
                                         contentDescription = "ダウンロード",
-                                        tint = RecorderColors.AccentBlue
+                                        tint = AccentEmerald
                                     )
                                 }
                             }
@@ -127,14 +139,22 @@ fun SettingsSheet(
                 }
             }
 
-            HorizontalDivider(color = RecorderColors.Border)
+            HorizontalDivider(color = BorderHairline)
 
             // Language
             val chipColors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = RecorderColors.AccentBlue.copy(alpha = 0.2f),
-                selectedLabelColor = RecorderColors.AccentBlue,
-                containerColor = RecorderColors.Background,
-                labelColor = RecorderColors.TextSecondary
+                selectedContainerColor = AccentEmeraldSoft,
+                selectedLabelColor = AccentEmerald,
+                containerColor = BgCanvas,
+                labelColor = TextSecondary
+            )
+            val switchColors = SwitchDefaults.colors(
+                checkedThumbColor = BgCanvas,
+                checkedTrackColor = AccentEmerald,
+                checkedBorderColor = AccentEmerald,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = BgSurface2,
+                uncheckedBorderColor = BorderHairline
             )
             Text(text = "認識言語", style = MaterialTheme.typography.labelMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,7 +183,8 @@ fun SettingsSheet(
                 }
                 Switch(
                     checked = settings.cleanStyle,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(cleanStyle = v) } }
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(cleanStyle = v) } },
+                    colors = switchColors
                 )
             }
 
@@ -182,7 +203,8 @@ fun SettingsSheet(
                 }
                 Switch(
                     checked = settings.liveStreaming,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(liveStreaming = v) } }
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(liveStreaming = v) } },
+                    colors = switchColors
                 )
             }
 
@@ -203,7 +225,7 @@ fun SettingsSheet(
             Text(
                 text = "オフライン文字起こし · Apache 2.0 OSS · Cohere Transcribe 2.0 Nano & transcribe.cpp",
                 style = MaterialTheme.typography.labelMedium,
-                color = RecorderColors.TextMuted
+                color = TextMuted
             )
             Spacer(Modifier.height(10.dp))
         }

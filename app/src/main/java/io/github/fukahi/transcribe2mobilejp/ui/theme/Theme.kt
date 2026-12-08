@@ -9,77 +9,74 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Pixel Recorder-inspired Material 3 Dark palette
-object RecorderColors {
-    val Background = Color(0xFF0E1113)
-    val Surface = Color(0xFF171B1E)
-    val SurfaceElevated = Color(0xFF22282D)
-    val SearchBar = Color(0xFF1D2226)
-    val Border = Color(0xFF2B3238)
+// "Acoustic Studio" design system: Obsidian-Slate x Electric Emerald-Mint x Warm Amber-Flame
+val BgCanvas = Color(0xFF0B0D12)
+val BgSurface = Color(0xFF121620)
+val BgSurface2 = Color(0xFF1A2030)
+val BorderHairline = Color(0xFF232A3B)
+val BorderHairlineSoft = Color(0x14FFFFFF)
 
-    val TextPrimary = Color(0xFFE8ECEF)
-    val TextSecondary = Color(0xFF9AA3AC)
-    val TextMuted = Color(0xFF6E7781)
+val TextPrimary = Color(0xFFF2F5FA)
+val TextSecondary = Color(0xFF94A0B8)
+val TextMuted = Color(0xFF64708A)
 
-    val RecordCoral = Color(0xFFED5C52)
-    val RecordCoralInner = Color(0xFF4F1713)
-
-    val StopPillBg = Color(0xFFF2B8B5)
-    val StopPillContent = Color(0xFF5C1B18)
-
-    val SpeechBarActive = Color(0xFFC5D6F6)
-    val SpeechBarSilent = Color(0xFF4A525A)
-    val AccentBlue = Color(0xFFA8C7FA)
-    val ToggleActive = Color(0xFFC6D5E8)
-    val ToggleActiveIcon = Color(0xFF182433)
-}
+val AccentEmerald = Color(0xFF2EE6A6)
+val AccentEmeraldSoft = Color(0x242EE6A6)
+val AccentAmber = Color(0xFFFF6B3D)
+val AccentAmberSoft = Color(0x29FF6B3D)
 
 private val DarkColors = darkColorScheme(
-    primary = RecorderColors.AccentBlue,
-    onPrimary = Color(0xFF0D2340),
-    secondary = RecorderColors.RecordCoral,
-    onSecondary = Color.White,
-    background = RecorderColors.Background,
-    onBackground = RecorderColors.TextPrimary,
-    surface = RecorderColors.Surface,
-    onSurface = RecorderColors.TextPrimary,
-    surfaceVariant = RecorderColors.SurfaceElevated,
-    onSurfaceVariant = RecorderColors.TextSecondary,
-    outline = RecorderColors.Border
+    primary = AccentEmerald,
+    onPrimary = BgCanvas,
+    secondary = AccentAmber,
+    onSecondary = BgCanvas,
+    background = BgCanvas,
+    onBackground = TextPrimary,
+    surface = BgSurface,
+    onSurface = TextPrimary,
+    surfaceVariant = BgSurface2,
+    onSurfaceVariant = TextSecondary,
+    outline = BorderHairline,
+    outlineVariant = BorderHairline,
+    surfaceContainerLow = BgSurface,
+    surfaceContainer = BgSurface,
+    surfaceContainerHigh = BgSurface2,
+    surfaceContainerHighest = BgSurface2
 )
 
-private val RecorderTypography = Typography(
+private val StudioTypography = Typography(
     headlineLarge = TextStyle(
         fontSize = 36.sp,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Light,
         letterSpacing = (-0.5).sp,
-        color = RecorderColors.TextPrimary
+        color = TextPrimary
     ),
     titleLarge = TextStyle(
-        fontSize = 21.sp,
-        fontWeight = FontWeight.Medium,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.2).sp,
-        color = RecorderColors.TextPrimary
+        color = TextPrimary
     ),
     titleMedium = TextStyle(
         fontSize = 16.sp,
         fontWeight = FontWeight.Medium,
-        color = RecorderColors.TextPrimary
+        color = TextPrimary
     ),
     bodyLarge = TextStyle(
         fontSize = 16.sp,
         lineHeight = 26.sp,
-        color = RecorderColors.TextPrimary
+        color = TextPrimary
     ),
     bodyMedium = TextStyle(
         fontSize = 14.sp,
-        lineHeight = 20.sp,
-        color = RecorderColors.TextSecondary
+        lineHeight = 21.sp,
+        color = TextSecondary
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
-        color = RecorderColors.TextSecondary
+        letterSpacing = 0.3.sp,
+        color = TextSecondary
     )
 )
 
@@ -87,7 +84,7 @@ private val RecorderTypography = Typography(
 fun TranscribeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = DarkColors,
-        typography = RecorderTypography,
+        typography = StudioTypography,
         content = content
     )
 }

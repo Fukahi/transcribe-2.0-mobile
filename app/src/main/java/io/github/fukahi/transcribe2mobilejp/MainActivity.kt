@@ -35,7 +35,7 @@ import io.github.fukahi.transcribe2mobilejp.ui.HomeScreen
 import io.github.fukahi.transcribe2mobilejp.ui.MainViewModel
 import io.github.fukahi.transcribe2mobilejp.ui.RecordingScreen
 import io.github.fukahi.transcribe2mobilejp.ui.SettingsSheet
-import io.github.fukahi.transcribe2mobilejp.ui.theme.RecorderColors
+import io.github.fukahi.transcribe2mobilejp.ui.theme.BgCanvas
 import io.github.fukahi.transcribe2mobilejp.ui.theme.TranscribeTheme
 import kotlinx.coroutines.launch
 
@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.Transparent.toArgb()),
-            navigationBarStyle = SystemBarStyle.dark(RecorderColors.Background.toArgb())
+            navigationBarStyle = SystemBarStyle.dark(BgCanvas.toArgb())
         )
 
         setContent {
@@ -122,10 +122,11 @@ class MainActivity : ComponentActivity() {
                             RecordingScreen(
                                 rec = state.activeRecording,
                                 liveStreamingEnabled = state.settings.liveStreaming,
-                                onToggleViewMode = vm::setRecordingViewMode,
                                 onTogglePause = vm::togglePauseRecording,
                                 onStop = vm::stopAndSaveRecording,
-                                onDiscard = vm::discardRecording
+                                onDiscard = vm::discardRecording,
+                                modelQuant = state.settings.selectedQuant.id,
+                                threads = state.settings.threads
                             )
                         }
                         is AppScreen.Detail -> {
