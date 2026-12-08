@@ -23,7 +23,6 @@ import io.github.fukahi.transcribe2mobilejp.model.DownloadProgress
 import io.github.fukahi.transcribe2mobilejp.model.ModelManager
 import io.github.fukahi.transcribe2mobilejp.nativebridge.NativeTranscribeResponse
 import io.github.fukahi.transcribe2mobilejp.nativebridge.TranscribeBridge
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
