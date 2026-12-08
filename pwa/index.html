@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0e1113" />
+  <meta name="theme-color" content="#0B0D12" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>オフライン文字起こし</title>
@@ -15,10 +15,29 @@
   <div id="app">
     <!-- HOME VIEW -->
     <section id="viewHome" class="view active">
-      <header class="search-wrap">
-        <div class="search-pill">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-          <input id="searchInput" type="search" placeholder="録音を検索" autocomplete="off" />
+      <header class="brand-header">
+        <div class="brand">
+          <svg class="emblem" viewBox="0 0 40 40" aria-hidden="true">
+            <defs>
+              <linearGradient id="embG" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#5BF2BE" />
+                <stop offset="1" stop-color="#14B988" />
+              </linearGradient>
+            </defs>
+            <rect width="40" height="40" rx="11" fill="#121620" />
+            <rect x="0.5" y="0.5" width="39" height="39" rx="10.5" fill="none" stroke="rgba(255,255,255,0.08)" />
+            <rect x="9" y="15" width="5" height="12" rx="2.5" fill="url(#embG)" />
+            <rect x="17.5" y="8" width="5" height="24" rx="2.5" fill="url(#embG)" />
+            <rect x="26" y="12" width="5" height="16" rx="2.5" fill="url(#embG)" />
+          </svg>
+          <div class="brand-text">
+            <h1 class="brand-title">オフライン文字起こし</h1>
+            <div id="enginePill" class="engine-pill" data-state="idle">
+              <span class="engine-dot"></span><span id="enginePillText">未読込</span>
+            </div>
+          </div>
+        </div>
+        <div class="header-actions">
           <button id="importBtn" class="icon-btn" title="音声ファイルを読み込み" aria-label="音声ファイルを読み込み">
             <svg class="ic" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
           </button>
@@ -28,6 +47,14 @@
           </button>
         </div>
       </header>
+
+      <div class="search-field">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+        <input id="searchInput" type="search" placeholder="タイトル・本文から検索" autocomplete="off" />
+        <button id="searchClear" class="search-clear hidden" aria-label="検索をクリア">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
 
       <main class="home-scroll">
         <div id="isolationWarn" class="banner warn hidden">
@@ -56,33 +83,50 @@
         <div id="recordingsList" class="recordings-list"></div>
 
         <div id="emptyState" class="empty-state hidden">
+          <svg class="empty-emblem" viewBox="0 0 64 64" aria-hidden="true">
+            <rect x="14" y="26" width="8" height="14" rx="4" />
+            <rect x="28" y="14" width="8" height="38" rx="4" />
+            <rect x="42" y="22" width="8" height="22" rx="4" />
+          </svg>
           <div class="empty-title">まだ録音がありません</div>
-          <div class="empty-sub">下の赤いボタンから完全オフラインで録音・文字起こしできます</div>
+          <div class="empty-sub">下の「録音を開始」から完全オフラインで録音・文字起こしできます</div>
         </div>
       </main>
 
-      <div class="fab-dock">
-        <button id="recordFab" class="record-fab" aria-label="録音開始">
-          <span class="record-fab-dot"></span>
+      <div class="dock">
+        <button id="recordFab" class="rec-cta" aria-label="録音を開始">
+          <span class="rec-cta-icon">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+          </span>
+          <span class="rec-cta-label">録音を開始</span>
         </button>
       </div>
     </section>
 
-    <!-- RECORDING VIEW -->
+    <!-- RECORDING VIEW (simultaneous studio monitor) -->
     <section id="viewRecording" class="view">
-      <header class="rec-header">
-        <div id="recTitle" class="rec-title">12月8日 (17:00)</div>
-        <button id="recDiscardBtn" class="icon-btn" aria-label="破棄">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg>
-        </button>
+      <header class="rec-top">
+        <div class="rec-badge"><span id="recDot" class="rec-dot"></span>REC</div>
+        <div id="recTimer" class="rec-timer">00:00.0</div>
+        <div id="recEngineChip" class="engine-chip">4T · 先読み</div>
       </header>
+      <div id="recTitle" class="rec-title">12月8日 (17:00)</div>
 
-      <div class="rec-canvas-card">
-        <canvas id="waveCanvas" class="wave-canvas"></canvas>
-        <div id="liveTranscriptPane" class="live-transcript-pane hidden">
-          <div id="liveVadStatus" class="live-vad-status">音声待機中</div>
+      <div class="studio-card">
+        <div class="studio-wave">
+          <canvas id="waveCanvas" class="wave-canvas"></canvas>
+          <div class="wave-overlay">
+            <span id="liveVadStatus" class="vad-pill">待機中</span>
+            <span id="liveDb" class="db-pill">-∞ dB</span>
+          </div>
+        </div>
+        <div id="liveTranscriptPane" class="studio-transcript">
+          <div class="transcript-head">
+            <span class="transcript-head-title">ライブ文字起こし</span>
+            <span id="preStatus" class="pre-status"><span class="pre-dot"></span><span id="preStatusText">先読み待機中</span></span>
+          </div>
           <div id="liveTranscriptText" class="live-transcript-text">
-            <span class="muted">話しかけるとリアルタイムで文字起こしが表示されます...</span>
+            <span class="muted">話しかけると、区切りごとに文字起こしがここへ確定していきます...</span>
           </div>
         </div>
         <div id="finalizingOverlay" class="finalizing-overlay hidden">
@@ -92,28 +136,18 @@
         </div>
       </div>
 
-      <div class="toggle-pill" role="tablist">
-        <button id="toggleWaveBtn" class="toggle-opt active" aria-label="波形">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M7 18h2V6H7v12zm4 4h2V2h-2v20zm-8-8h2v-4H3v4zm12 4h2V6h-2v12zm4-8v4h2v-4h-2z"/></svg>
+      <div class="studio-deck">
+        <button id="recDiscardBtn" class="deck-ghost" aria-label="破棄">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg>
+          <span>破棄</span>
         </button>
-        <button id="toggleTextBtn" class="toggle-opt" aria-label="文字起こし">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M14 17H4v2h10v-2zm6-8H4v2h16V9zM4 15h16v-2H4v2zM4 5v2h16V5H4z"/></svg>
-        </button>
-      </div>
-
-      <div class="timer-row">
-        <span id="recDot" class="rec-dot"></span>
-        <span id="recTimer" class="rec-timer">00:00.0</span>
-      </div>
-
-      <div class="rec-controls">
-        <button id="pauseBtn" class="pill-action dark">
+        <button id="pauseBtn" class="deck-ring" aria-label="一時停止">
           <svg id="pauseIcon" class="ic" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
           <span id="pauseLabel">一時停止</span>
         </button>
-        <button id="stopBtn" class="pill-action coral">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg>
-          <span>停止</span>
+        <button id="stopBtn" class="deck-save" aria-label="完了して保存">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+          <span>完了して保存</span>
         </button>
       </div>
     </section>
@@ -128,37 +162,46 @@
         <button id="detailRenameBtn" class="icon-btn" aria-label="名前変更">
           <svg class="ic" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
         </button>
-        <button id="detailCopyBtn" class="icon-btn" aria-label="コピー">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
-        </button>
-        <button id="detailShareBtn" class="icon-btn" aria-label="共有">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
-        </button>
         <button id="detailDeleteBtn" class="icon-btn" aria-label="削除">
           <svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg>
         </button>
       </header>
 
-      <div class="detail-card">
-        <div class="detail-meta-row">
-          <span id="detailSpeedMeta" class="meta-label">Q4_K</span>
-          <div class="meta-chips">
-            <button id="detailSrtBtn" class="mini-chip">SRTコピー</button>
-            <button id="detailRetranscribeBtn" class="mini-chip accent">再変換</button>
-          </div>
-        </div>
+      <article class="reader-card">
+        <div id="detailPills" class="pill-row"></div>
         <div id="detailTranscript" class="detail-transcript"></div>
+      </article>
+
+      <div class="action-bar">
+        <button id="detailCopyBtn" class="action-btn">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+          <span>コピー</span>
+        </button>
+        <button id="detailSrtBtn" class="action-btn">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zM4 12h4v2H4v-2zm10 6H4v-2h10v2zm6 0h-4v-2h4v2zm0-4H10v-2h10v2z"/></svg>
+          <span>SRT</span>
+        </button>
+        <button id="detailShareBtn" class="action-btn">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
+          <span>共有</span>
+        </button>
+        <button id="detailRetranscribeBtn" class="action-btn accent">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+          <span>再変換</span>
+        </button>
       </div>
 
       <div class="player-dock">
-        <canvas id="detailSpeechBar" class="speech-bar-canvas"></canvas>
-        <input id="detailSeek" type="range" min="0" max="1000" value="0" class="seek-slider" />
+        <div class="scrub">
+          <canvas id="detailWave" class="scrub-canvas"></canvas>
+          <input id="detailSeek" type="range" min="0" max="1000" value="0" class="scrub-range" aria-label="再生位置" />
+        </div>
         <div class="player-controls">
           <span id="detailCurTime" class="time-lbl">00:00</span>
-          <button id="detailPlayBtn" class="play-circle-btn" aria-label="再生・一時停止">
+          <button id="detailPlayBtn" class="play-btn" aria-label="再生・一時停止">
             <svg id="detailPlayIcon" class="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
           </button>
-          <span id="detailDurTime" class="time-lbl">00:00</span>
+          <span id="detailDurTime" class="time-lbl right">00:00</span>
         </div>
       </div>
     </section>
@@ -183,8 +226,8 @@
 
         <div class="sheet-row">
           <div>
-            <div class="sheet-row-title">録音中リアルタイム表示</div>
-            <div class="sheet-row-sub">録音中に短時間チャンクで疑似ストリーミング</div>
+            <div class="sheet-row-title">高速先読み文字起こし</div>
+            <div class="sheet-row-sub">発話の区切りで録音中に先読み変換。停止後の待ち時間をほぼゼロに</div>
           </div>
           <label class="switch">
             <input id="liveToggle" type="checkbox" />
@@ -200,7 +243,7 @@
         </div>
 
         <details class="diag-details">
-          <summary>診断ログ（v10）</summary>
+          <summary>診断ログ（v11）</summary>
           <pre id="diagLog"></pre>
           <button id="copyDiagBtn" class="mini-chip">診断ログをコピー</button>
         </details>
