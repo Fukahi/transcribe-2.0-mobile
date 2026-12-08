@@ -24,10 +24,10 @@
 This app runs Cohere's open-weight speech recognition model
 **[Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)** (450M parameters)
 entirely inside your phone or browser. Recording and transcription both happen on the device:
-no audio is sent to the cloud and no account is needed. The UI is in Japanese and the app is tuned for Japanese speech.
+no audio is sent to the cloud and no account is needed. The UI supports Japanese and English, and the app is tuned for Japanese speech.
 
 - **Browser version (PWA, nothing to install)**: https://fukahi.github.io/transcribe-2.0-mobile-jp/
-- **Android (APK)**: signed APKs will be published on [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases) (`v0.1.0` is in preparation). Until an APK appears there, use the debug APK that the **Build Android APK** GitHub Actions workflow uploads as an artifact, or [build it yourself](#building)
+- **Android (APK)**: download a signed APK from [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases), or [build it yourself](#building)
 
 > [!NOTE]
 > This is an independent, **unofficial** project. It is not affiliated with Cohere, transcribe.cpp or CrispASR.
