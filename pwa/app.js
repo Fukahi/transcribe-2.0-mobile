@@ -265,6 +265,7 @@ const appState = {
   cachedModels: new Set(),
   modelReady: false,
   modelBusy: false,
+  booting: true,
   activeThreads: 0,
   downloading: false,
   worker: null,
@@ -661,7 +662,6 @@ function ensureWorker() {
       });
       renderModelCard();
       syncSettingsUi();
-      showToast(`${msg.modelKey} 準備完了 (${appState.activeThreads}スレッド · ${((msg.loadMs || 0) / 1000).toFixed(1)}s)`);
       return;
     }
     if (msg.type === "transcribeStage") {
@@ -793,13 +793,8 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
 
   appState.downloading = true;
   appState.modelReady = false;
-  renderEnginePill();
-  $("modelCard").classList.remove("hidden");
-  $("modelErrorText").classList.add("hidden");
-  $("setupActions").classList.add("hidden");
-  $("modelSpinnerRow").classList.remove("hidden");
-  $("modelCardTitle").textContent = "モデルを準備中...";
-  $("modelSpinnerLabel").textContent = "保存済みモデルを確認中...";
+  renderModelCard();
+  syncBootSplash(true, null);
 
   try {
     let buffer = await readCachedModel(meta);
@@ -842,6 +837,7 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
           $("modelProgressBar").style.width = `${pct.toFixed(1)}%`;
           $("modelProgressText").textContent =
             `${(offset / 1048576).toFixed(1)} / ${(meta.expectedBytes / 1048576).toFixed(1)} MB`;
+          syncBootSplash(true, pct);
         }
       }
 
@@ -863,10 +859,8 @@ async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
 
     appState.downloading = false;
     appState.modelBusy = true;
-    renderEnginePill();
-    $("modelProgressWrap").classList.add("hidden");
-    $("modelCardTitle").textContent = "エンジンを起動中...";
-    $("modelSpinnerLabel").textContent = "モデルを展開しています（数秒かかります）";
+    renderModelCard();
+    syncBootSplash(true, null);
 
     const w = ensureWorker();
     w.postMessage(
@@ -1116,15 +1110,39 @@ function switchView(name) {
 
 function renderEnginePill() {}
 
+function syncBootSplash(visible, pct = null) {
+  const splash = $("bootSplash");
+  if (!splash) return;
+  splash.classList.toggle("is-hidden", !visible);
+  const prog = $("splashProgress");
+  if (!prog) return;
+  if (!visible || pct === null) {
+    prog.classList.add("hidden");
+  } else if (typeof pct === "number") {
+    prog.classList.remove("hidden");
+    $("splashProgressFill").style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+    $("splashPct").textContent = `${Math.round(pct)}%`;
+  }
+}
+
 function renderModelCard(errMsg = null) {
   const meta = MODELS[appState.settings.modelKey];
   const card = $("modelCard");
   renderEnginePill();
   if (appState.modelReady) {
+    syncBootSplash(false);
     card.classList.add("hidden");
     $("recordFab").disabled = false;
     return;
   }
+  const loading = !errMsg && (appState.booting || appState.downloading || appState.modelBusy);
+  if (loading) {
+    syncBootSplash(true, appState.downloading ? undefined : null);
+    card.classList.add("hidden");
+    $("recordFab").disabled = true;
+    return;
+  }
+  syncBootSplash(false);
   card.classList.remove("hidden");
   $("recordFab").disabled = true;
 
@@ -2070,10 +2088,13 @@ $("liveToggle").addEventListener("change", (e) => {
   renderRecordingsList();
 
   await bootstrapServiceWorker();
-  renderModelCard();
 
-  // Auto-load model if already cached offline and isolated
+  // Auto-load model seamlessly under the boot splash if already cached offline and isolated
   if (window.crossOriginIsolated && appState.cachedModels.has(appState.settings.modelKey)) {
+    appState.booting = false;
     downloadAndLoadModel(appState.settings.modelKey);
+  } else {
+    appState.booting = false;
+    renderModelCard();
   }
 })();

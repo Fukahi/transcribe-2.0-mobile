@@ -1,6 +1,16 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,9 +57,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,8 +154,8 @@ fun HomeScreen(
                     }
                 }
 
-                // Model setup / download banner (only shown until ready)
-                if (!state.modelReady) {
+                // Model setup / download banner (only shown when action or retry is needed)
+                if (!state.modelReady && !state.modelLoading && !state.downloadProgress.active) {
                     item(key = "model_banner") {
                         ModelStatusCard(
                             state = state,
@@ -212,6 +229,127 @@ fun HomeScreen(
                 enabled = !state.downloadProgress.active && !state.modelLoading && state.importing == null,
                 onClick = onStartRecord
             )
+        }
+
+        AnimatedVisibility(
+            visible = state.modelLoading || state.downloadProgress.active,
+            enter = fadeIn(animationSpec = tween(150)),
+            exit = fadeOut(animationSpec = tween(300))
+        ) {
+            SplashLoadingOverlay(
+                downloadProgress = if (state.downloadProgress.active) state.downloadProgress.progress else null
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplashLoadingOverlay(downloadProgress: Float?) {
+    val transition = rememberInfiniteTransition(label = "splash_loader")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "ring_angle"
+    )
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (Math.PI * 2.0).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1150, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        AccentEmerald.copy(alpha = 0.14f),
+                        BgCanvas
+                    ),
+                    radius = 520f
+                )
+            )
+            .clickable(enabled = true, onClick = {}),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(modifier = Modifier.size(96.dp)) {
+                val strokePx = 2.6.dp.toPx()
+                val ringInset = strokePx / 2f
+                val ringSize = Size(size.width - strokePx, size.height - strokePx)
+
+                rotate(degrees = angle) {
+                    drawArc(
+                        brush = Brush.sweepGradient(
+                            0.0f to Color.Transparent,
+                            0.55f to Color.Transparent,
+                            0.82f to Color(0xFF0088FF),
+                            0.98f to Color(0xFF8BE8FF),
+                            1.0f to Color.Transparent
+                        ),
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(ringInset, ringInset),
+                        size = ringSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+
+                val barCount = 5
+                val barW = 4.5.dp.toPx()
+                val gap = 5.dp.toPx()
+                val totalW = barCount * barW + (barCount - 1) * gap
+                val startX = (size.width - totalW) / 2f
+                val centerY = size.height / 2f
+                val minH = 8.dp.toPx()
+                val maxH = 34.dp.toPx()
+
+                for (i in 0 until barCount) {
+                    val wave = (kotlin.math.sin(phase - i * 0.75f) + 1f) * 0.5f
+                    val barH = minH + wave * (maxH - minH)
+                    val x = startX + i * (barW + gap)
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0xFF7CE4FF), Color(0xFF0088FF)),
+                            startY = centerY - barH / 2f,
+                            endY = centerY + barH / 2f
+                        ),
+                        topLeft = Offset(x, centerY - barH / 2f),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                        alpha = 0.55f + 0.45f * wave
+                    )
+                }
+            }
+
+            if (downloadProgress != null) {
+                Spacer(Modifier.height(26.dp))
+                val clamped = downloadProgress.coerceIn(0f, 1f)
+                LinearProgressIndicator(
+                    progress = { clamped },
+                    modifier = Modifier
+                        .width(168.dp)
+                        .height(3.dp)
+                        .clip(CircleShape),
+                    color = AccentEmerald,
+                    trackColor = BorderHairline
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "${(clamped * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextMuted
+                )
+            }
         }
     }
 }
