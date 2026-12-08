@@ -1,0 +1,113 @@
+name: Build CrispASR browser WASM
+
+# Manual-only. Builds CrispASR v0.8.57 (pinned to an immutable commit) into two
+# browser-safe low-heap WebAssembly bundles and uploads them as workflow artifacts.
+# It never touches GitHub Pages; the bundles are published to a GitHub Release by hand
+# after they have been tested, and deploy-pages.yml fetches them from that release.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # CrispStrobe/CrispASR tag v0.8.57 (annotated tag ebfae706...) -> this commit.
+  CRISPASR_REPO: CrispStrobe/CrispASR
+  CRISPASR_COMMIT: 328e046a018610c4ac0354b1cc0d6fe2a9694f8e
+
+jobs:
+  build-wasm:
+    name: build-wasm (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Multithreaded AND browser-safe: compute runs on the proxied pthread, the
+          # servicer worker never blocks. 128 MiB initial heap, 4-thread pool.
+          - name: proxy-to-pthread-lowheap
+            build_args: >-
+              --clean --proxy-to-pthread --
+              -DCRISPASR_WASM_INITIAL_MEMORY=128MB
+              -DCRISPASR_WASM_THREAD_POOL=4
+              -DEMSCRIPTEN_SYSTEM_PROCESSOR=wasm
+            exports: browserComputeReady asrOpenWithOptionsAsync asrTranscribeAsync
+          # Fallback: no pthreads, no COOP/COEP needed.
+          - name: single-thread-lowheap
+            build_args: >-
+              --clean --single-thread --
+              -DCRISPASR_WASM_INITIAL_MEMORY=128MB
+              -DEMSCRIPTEN_SYSTEM_PROCESSOR=wasm
+            exports: asrOpenWithOptions asrTranscribe
+    steps:
+      - name: Checkout CrispASR ${{ env.CRISPASR_COMMIT }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ env.CRISPASR_REPO }}
+          ref: ${{ env.CRISPASR_COMMIT }}
+          submodules: recursive
+          persist-credentials: false
+
+      # Same pin and cache as upstream: emscripten 6.0.3 regressed clang WebAssembly
+      # ISel (isKnownNeverNaN crash); 6.0.2 is the last good version. Upstream retries
+      # once because setup-emsdk does a live GitHub download.
+      - name: Setup emsdk
+        id: emsdk
+        uses: emscripten-core/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021 # v14
+        continue-on-error: true
+        with:
+          version: 6.0.2
+          actions-cache-folder: emsdk-6.0.2
+
+      - name: Setup emsdk (retry)
+        if: steps.emsdk.outcome == 'failure'
+        uses: emscripten-core/setup-emsdk@6ab9eb1bda2574c4ddb79809fc9247783eaf9021 # v14
+        with:
+          version: 6.0.2
+          actions-cache-folder: emsdk-6.0.2
+
+      - name: Build WASM (${{ matrix.name }})
+        run: ./build-wasm.sh ${{ matrix.build_args }}
+
+      - name: Verify output and exports
+        run: |
+          set -euo pipefail
+          ls -lh build-wasm/bin/libwhisper.js build-wasm/bin/libwhisper.wasm
+          echo "JS size:   $(wc -c < build-wasm/bin/libwhisper.js) bytes"
+          echo "WASM size: $(wc -c < build-wasm/bin/libwhisper.wasm) bytes"
+          [ "$(wc -c < build-wasm/bin/libwhisper.wasm)" -lt 14680064 ] || { echo "WASM exceeds 14 MiB budget"; exit 1; }
+          [ "$(wc -c < build-wasm/bin/libwhisper.js)" -lt 204800 ] || { echo "JS exceeds 200 KiB budget"; exit 1; }
+          for symbol in ${{ matrix.exports }}; do
+            grep -q "$symbol" build-wasm/bin/libwhisper.wasm || { echo "missing export: $symbol"; exit 1; }
+            echo "export present: $symbol"
+          done
+          # The pinned-down JS patch points the PWA applies must still match exactly once.
+          for needle in 'var ENV={};' 'HEAPU8=new Uint8Array(b);' 'var pthreadMainJs=_scriptName;'; do
+            echo "js needle '$needle': $(grep -o -F -- "$needle" build-wasm/bin/libwhisper.js | wc -l)"
+          done
+
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          pkg="crispasr-wasm-${{ matrix.name }}"
+          mkdir -p "dist/$pkg"
+          cp build-wasm/bin/libwhisper.js build-wasm/bin/libwhisper.wasm "dist/$pkg/"
+          # Pthread builds may also emit a worker bootstrap; ship it if present.
+          if [ -f build-wasm/bin/libwhisper.worker.js ]; then cp build-wasm/bin/libwhisper.worker.js "dist/$pkg/"; fi
+          cp LICENSE THIRD_PARTY_NOTICES.txt "dist/$pkg/"
+          printf 'CrispASR %s (%s) build: %s\n' "v0.8.57" "$CRISPASR_COMMIT" "${{ matrix.name }}" > "dist/$pkg/BUILD_INFO.txt"
+          (cd "dist/$pkg" && sha256sum libwhisper.js libwhisper.wasm LICENSE THIRD_PARTY_NOTICES.txt > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          tar -C dist -czf "dist/$pkg.tar.gz" "$pkg"
+          (cd dist && sha256sum "$pkg.tar.gz" | tee "$pkg.tar.gz.sha256")
+          tar -tzf "dist/$pkg.tar.gz"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: crispasr-wasm-${{ matrix.name }}
+          path: |
+            dist/crispasr-wasm-${{ matrix.name }}.tar.gz
+            dist/crispasr-wasm-${{ matrix.name }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
