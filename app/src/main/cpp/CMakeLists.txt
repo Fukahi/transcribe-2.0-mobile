@@ -54,6 +54,7 @@ target_include_directories(transcribe_jni PRIVATE
 target_link_options(transcribe_jni PRIVATE
     "-Wl,-z,relro,-z,now"
     "-Wl,-z,noexecstack"
+    "-Wl,-z,max-page-size=16384"
 )
 
 find_library(ANDROID_LOG_LIB log)

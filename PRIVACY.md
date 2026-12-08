@@ -77,7 +77,7 @@ Android 13 以降では、コピーした内容がクリップボードのプレ
 ## 8. お問い合わせ
 
 このリポジトリの [Issues](https://github.com/Fukahi/transcribe-2.0-mobile-jp/issues) からお問い合わせください。Issue は公開されるため、個人情報や録音の内容は書かないでください。
-セキュリティ上の問題は [SECURITY.md](SECURITY.md) の手順で、非公開で報告してください。
+セキュリティ上の問題は [SECURITY.md](https://github.com/Fukahi/transcribe-2.0-mobile-jp/blob/main/SECURITY.md) の手順で、非公開で報告してください。
 
 ---
 
@@ -156,4 +156,4 @@ Changes are made by updating this file; the full history is available in this re
 ### 8. Contact
 
 Please use this repository's [Issues](https://github.com/Fukahi/transcribe-2.0-mobile-jp/issues). Issues are public, so do not include personal information or recording content.
-Report security issues privately as described in [SECURITY.md](SECURITY.md).
+Report security issues privately as described in [SECURITY.md](https://github.com/Fukahi/transcribe-2.0-mobile-jp/blob/main/SECURITY.md).

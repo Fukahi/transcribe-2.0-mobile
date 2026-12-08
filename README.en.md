@@ -63,7 +63,7 @@ no audio is sent to the cloud and no account is needed. The UI supports Japanese
 
 - The Android app runs only on **arm64-v8a** devices with a CPU that supports `armv8.2-a+dotprod+fp16` (not on x86_64, 32-bit or older ARM CPUs).
 - The first run needs a model download of roughly 270–500 MB.
-- The UI is Japanese only.
+- The UI is available in Japanese and English; the app is tuned primarily for Japanese speech, so other languages are less thoroughly tested.
 - Inference runs on the CPU only (no GPU / NPU).
 - The model itself does not stream, so the text shown while recording is transcribed per detected utterance and may differ from the final result after you stop.
 - Japanese timestamps are per token, not per word. The model's authors have evaluated timestamp accuracy only for English, French and Dutch (see the [model card](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)).

@@ -31,7 +31,9 @@ const VAD_FRAME_MS = 20;
 const TRIM_PAD_MS = 160;
 const TRIM_MIN_KEEP_S = 0.3;
 const TRIM_MIN_THRESHOLD = 0.012;
-const TRIM_MAX_THRESHOLD = 0.03; // never demand more than this: quiet speech must survive
+const SPEECH_RMS_THRESHOLD = 0.015; // recording-time "speaking" threshold
+// Never demand more than the recording threshold: speech that recording flagged must survive pre-transcription trimming.
+const TRIM_MAX_THRESHOLD = SPEECH_RMS_THRESHOLD;
 const PRE_MIN_SPEECH_MS = 1200;
 const PRE_MIN_SILENCE_MS = 550;
 const PRE_MAX_UNCOMMITTED_MS = 10000;
@@ -866,6 +868,27 @@ async function dbPut(item) {
   });
 }
 
+// Atomic read-modify-write: get + put in ONE readwrite transaction. Resolves null (no write) if the record
+// was deleted meanwhile, so a finished import/retranscribe can never resurrect it or clobber a concurrent rename.
+async function dbUpdateIfExists(id, updater) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("recordings", "readwrite");
+    const store = tx.objectStore("recordings");
+    let result = null;
+    const req = store.get(id);
+    req.onsuccess = () => {
+      const cur = req.result;
+      if (!cur) return;
+      result = updater({ ...cur }) || null;
+      if (result) store.put(result);
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error(t("err.saveAborted")));
+  });
+}
+
 async function dbDelete(id) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
@@ -1585,6 +1608,11 @@ function syncBootSplash(visible, pct = undefined, label = null) {
   }
 }
 
+// Recording is mutually exclusive with import / retranscribe (they share the single ASR worker and the UI).
+function updateRecordBtn() {
+  $("recordFab").disabled = !appState.modelReady || appState.importing || appState.retranscribing;
+}
+
 function renderModelCard(errMsg = null) {
   const meta = MODELS[appState.settings.modelKey];
   const card = $("modelCard");
@@ -1592,19 +1620,19 @@ function renderModelCard(errMsg = null) {
   if (appState.modelReady) {
     syncBootSplash(false);
     card.classList.add("hidden");
-    $("recordFab").disabled = false;
+    updateRecordBtn();
     return;
   }
   const loading = !errMsg && (appState.booting || appState.downloading || appState.modelBusy);
   if (loading) {
     syncBootSplash(true, appState.splashPct);
     card.classList.add("hidden");
-    $("recordFab").disabled = true;
+    updateRecordBtn();
     return;
   }
   syncBootSplash(false);
   card.classList.remove("hidden");
-  $("recordFab").disabled = true;
+  updateRecordBtn();
 
   const isCached = appState.cachedModels.has(meta.key);
   if (!appState.downloading && !appState.modelBusy) {
@@ -1677,9 +1705,9 @@ function renderRecordingsList() {
       <div class="rec-card-meta">${formatDateSub(item.createdAtMs)} · ${formatMmSs(item.durationMs)}</div>
       ${
         item.status === "transcribing"
-          ? '<div class="rec-card-preview pending">${t("import.transcribing")}</div>'
+          ? `<div class="rec-card-preview pending">${t("import.transcribing")}</div>`
           : item.status === "error"
-            ? '<div class="rec-card-preview pending">${t("detail.cardFailed")}</div>'
+            ? `<div class="rec-card-preview pending">${t("detail.cardFailed")}</div>`
             : item.transcript
               ? `<div class="rec-card-preview">${escapeHtml(item.transcript)}</div>`
               : ""
@@ -1716,7 +1744,7 @@ function renderSettingsModels() {
         <div class="model-opt-sub">${meta.sizeLabel} · ${cached ? t("model.stored") : t("model.notStored")}</div>
       </div>
       <div class="model-opt-actions">
-        ${cached ? '<button class="icon-btn del-model" title="${t("model.delete")}"><svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg></button>' : ""}
+        ${cached ? `<button class="icon-btn del-model" title="${t("model.delete")}"><svg class="ic" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM8 9h8v10H8V9zm7.5-5-1-1h-5l-1 1H5v2h14V4h-3.5z"/></svg></button>` : ""}
       </div>
     `;
     el.addEventListener("click", () => {
@@ -1793,7 +1821,7 @@ function renderLiveTranscript() {
   }
   el.innerHTML =
     appState.committedTexts.map((txt) => `<span class="utt">${escapeHtml(txt)}</span>`).join("") +
-    (appState.preTranscribeBusy ? '<span class="pending">${t("rec.preBusy")}</span>' : "");
+    (appState.preTranscribeBusy ? `<span class="pending">${t("rec.preBusy")}</span>` : "");
   el.scrollTop = el.scrollHeight;
 }
 
@@ -1860,6 +1888,10 @@ function runPreTranscribe(start, end, chunk) {
 
 async function startRecording() {
   if (appState.recStarting || appState.recActive) return;
+  if (appState.importing || appState.retranscribing) {
+    showToast(t("toast.busy"));
+    return;
+  }
   if (!appState.modelReady) {
     showToast(t("toast.loadModelFirst"));
     return;
@@ -1927,7 +1959,7 @@ async function startRecording() {
       if (appState.recAmps.length > 160) appState.recAmps.shift();
       drawWaveform();
 
-      const speaking = rms >= 0.015;
+      const speaking = rms >= SPEECH_RMS_THRESHOLD;
       const vadEl = $("liveVadStatus");
       vadEl.textContent = speaking ? t("rec.vadSpeech") : t("rec.vadIdle");
       vadEl.classList.toggle("speaking", speaking);
@@ -2130,16 +2162,18 @@ async function importAudioFile(file) {
     showToast(t("toast.loadModelFirst"));
     return;
   }
-  if (appState.importing || appState.retranscribing) {
+  if (appState.importing || appState.retranscribing || appState.recActive || appState.recStarting) {
     showToast(t("toast.busy"));
     return;
   }
   appState.importing = true;
+  updateRecordBtn();
   const title = file.name.replace(/\.[^.]+$/, "") || formatDefaultTitle(Date.now());
   showImportBanner(file.name || title, t("import.decoding"));
   setImportBanner(t("import.decoding"), null);
   const prog = newChunkProgress();
   let item = null;
+  let persisted = false;
   try {
     const pcm = await decodeBlobTo16kMono(file);
     if (importCtl.cancelled) {
@@ -2165,6 +2199,7 @@ async function importAudioFile(file) {
     // Persist the decoded audio first so a failed/timed-out transcription never loses the import.
     try {
       await dbPut(item);
+      persisted = true;
       requestPersistentStorage();
       appState.recordings = await dbGetAll();
       renderRecordingsList();
@@ -2205,15 +2240,35 @@ async function importAudioFile(file) {
         showToast(t("toast.importStopped", { done: prog.done, total: prog.total }));
       }
     }
-    await dbPut(item);
+    let saved = item;
+    if (persisted) {
+      // Only touch the stored record if it still exists; keep concurrent edits (e.g. a rename).
+      const done = item;
+      saved = await dbUpdateIfExists(done.id, (cur) => {
+        cur.transcript = done.transcript;
+        cur.segments = done.segments;
+        cur.inferenceMs = done.inferenceMs;
+        cur.status = done.status;
+        if (done.errorMessage) cur.errorMessage = done.errorMessage;
+        else delete cur.errorMessage;
+        return cur;
+      });
+    } else {
+      await dbPut(item);
+    }
     appState.recordings = await dbGetAll();
     renderRecordingsList();
-    if (!prog.cancelled) openDetail(item.id);
+    if (!saved) {
+      // Deleted while transcribing: do not resurrect or navigate to it.
+    } else if (!prog.cancelled && !appState.recActive && !appState.recStarting) {
+      openDetail(saved.id);
+    }
   } catch (e) {
     updateDiag({ error: fmtErr(e) });
     showToast(t("toast.decodeFail"));
   } finally {
     appState.importing = false;
+    updateRecordBtn();
     hideImportBanner();
   }
 }
@@ -2482,11 +2537,12 @@ $("detailRenameBtn").addEventListener("click", async () => {
 $("detailRetranscribeBtn").addEventListener("click", async () => {
   const item = appState.recordings.find((r) => r.id === appState.detailId);
   if (!item || !appState.modelReady) return;
-  if (appState.retranscribing || appState.importing) {
+  if (appState.retranscribing || appState.importing || appState.recActive || appState.recStarting) {
     showToast(t("toast.busy"));
     return;
   }
   appState.retranscribing = true;
+  updateRecordBtn();
   $("detailRetranscribeBtn").disabled = true;
   const btnLabel = $("detailRetranscribeBtn").querySelector("span");
   const idleLabel = btnLabel ? btnLabel.textContent : t("detail.retranscribe");
@@ -2512,32 +2568,41 @@ $("detailRetranscribeBtn").addEventListener("click", async () => {
       showToast(t("toast.retransCancelled"));
       return;
     }
-    item.transcript = joinTranscripts(prog.texts);
-    item.segments = prog.segments;
-    item.inferenceMs = prog.inferenceMs;
-    item.mode = "full";
-    delete item.waitMs;
-    if (!item.ampProfile) item.ampProfile = computeAmpProfile(pcm);
-    item.modelKey = appState.settings.modelKey;
-    item.status = "done";
-    delete item.errorMessage;
-    await dbPut(item);
+    const transcript = joinTranscripts(prog.texts);
+    const saved = await dbUpdateIfExists(item.id, (cur) => {
+      cur.transcript = transcript;
+      cur.segments = prog.segments;
+      cur.inferenceMs = prog.inferenceMs;
+      cur.mode = "full";
+      delete cur.waitMs;
+      if (!cur.ampProfile) cur.ampProfile = computeAmpProfile(pcm);
+      cur.modelKey = appState.settings.modelKey;
+      cur.status = "done";
+      delete cur.errorMessage;
+      return cur;
+    });
     appState.recordings = await dbGetAll();
-    openDetail(item.id);
-    showToast(t("toast.retransDone", { sec: (item.inferenceMs / 1000).toFixed(2) }));
+    renderRecordingsList();
+    if (!saved) return; // deleted while retranscribing: do not resurrect or navigate to it
+    if (!appState.recActive && !appState.recStarting) openDetail(saved.id);
+    showToast(t("toast.retransDone", { sec: (saved.inferenceMs / 1000).toFixed(2) }));
   } catch (e) {
-    item.status = "error";
-    item.errorMessage = fmtErr(e);
+    const msg = fmtErr(e);
     try {
-      await dbPut(item);
+      const saved = await dbUpdateIfExists(item.id, (cur) => {
+        cur.status = "error";
+        cur.errorMessage = msg;
+        return cur;
+      });
       appState.recordings = await dbGetAll();
       renderRecordingsList();
-      if (appState.detailId === item.id) openDetail(item.id);
+      if (saved && appState.detailId === item.id) openDetail(item.id);
     } catch {}
     updateDiag({ error: fmtErr(e) });
     showToast(t("toast.retransFailed"));
   } finally {
     appState.retranscribing = false;
+    updateRecordBtn();
     $("detailRetranscribeBtn").disabled = false;
     const lbl = $("detailRetranscribeBtn").querySelector("span");
     if (lbl) lbl.textContent = t("detail.retranscribe");
