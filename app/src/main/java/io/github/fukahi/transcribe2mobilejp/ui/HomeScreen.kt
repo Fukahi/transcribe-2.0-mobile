@@ -1,6 +1,8 @@
 package io.github.fukahi.transcribe2mobilejp.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -331,6 +334,18 @@ private fun SplashLoadingOverlay(downloadProgress: Float?) {
                 }
             }
 
+            val loadAnim = remember { Animatable(0.08f) }
+            LaunchedEffect(downloadProgress == null) {
+                if (downloadProgress == null) {
+                    loadAnim.snapTo(0.08f)
+                    loadAnim.animateTo(
+                        targetValue = 0.92f,
+                        animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
+                    )
+                }
+            }
+            val displayProgress = (downloadProgress ?: loadAnim.value).coerceIn(0f, 1f)
+
             Spacer(Modifier.height(24.dp))
             Text(
                 text = if (downloadProgress != null) "モデルをダウンロード中..." else "モデルを読み込み中...",
@@ -340,26 +355,22 @@ private fun SplashLoadingOverlay(downloadProgress: Float?) {
                 ),
                 color = TextSecondary.copy(alpha = 0.85f)
             )
-
-            if (downloadProgress != null) {
-                Spacer(Modifier.height(14.dp))
-                val clamped = downloadProgress.coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { clamped },
-                    modifier = Modifier
-                        .width(168.dp)
-                        .height(3.dp)
-                        .clip(CircleShape),
-                    color = AccentEmerald,
-                    trackColor = BorderHairline
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "${(clamped * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextMuted
-                )
-            }
+            Spacer(Modifier.height(14.dp))
+            LinearProgressIndicator(
+                progress = { displayProgress },
+                modifier = Modifier
+                    .width(168.dp)
+                    .height(3.dp)
+                    .clip(CircleShape),
+                color = AccentEmerald,
+                trackColor = BorderHairline
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "${(displayProgress * 100).toInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextMuted
+            )
         }
     }
 }
