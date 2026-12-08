@@ -98,6 +98,35 @@ android {
     }
 }
 
+// Ship LICENSE / NOTICE / THIRD_PARTY_NOTICES.md inside the APK (assets/licenses/) so every
+// distributed binary carries the copyright notices required by the bundled MIT components.
+abstract class CopyLegalNoticesTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val notices: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copyNotices() {
+        val dest = outputDir.get().asFile.resolve("licenses")
+        dest.deleteRecursively()
+        dest.mkdirs()
+        notices.files.forEach { it.copyTo(dest.resolve(it.name), overwrite = true) }
+    }
+}
+
+val copyLegalNotices = tasks.register<CopyLegalNoticesTask>("copyLegalNotices") {
+    notices.from(rootProject.files("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyLegalNotices, CopyLegalNoticesTask::outputDir)
+    }
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
     implementation(composeBom)
