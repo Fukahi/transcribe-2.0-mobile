@@ -15,7 +15,7 @@ const names = [
   "trimSilencePcm", "formatTrimDiag", "offsetSegments", "joinTranscripts", "advanceVadState",
   "shouldCommitUtterance", "findQuietCut", "sliceChunks", "computeAmpProfile", "profileFromSpans",
   "resampleBars", "migrateSettings", "PRE_MIN_SPEECH_MS", "PRE_MIN_SILENCE_MS", "PRE_MAX_UNCOMMITTED_MS",
-  "TAIL_MIN_S", "IMPORT_CHUNK_S", "chunkRanges", "I18N", "normUiLang", "t", "formatDefaultTitle", "formatDateSub"
+  "TAIL_MIN_S", "IMPORT_CHUNK_S", "chunkRanges", "SPEECH_RMS_THRESHOLD", "TRIM_MAX_THRESHOLD", "I18N", "normUiLang", "t", "formatDefaultTitle", "formatDateSub"
 ];
 const ctx = {};
 vm.createContext(ctx);
@@ -91,6 +91,70 @@ test("trimSilencePcm never drops quiet speech (rms ~0.015) and keeps a noisy flo
   const n = U.trimSilencePcm(noisy, SR);
   assert.ok(n.threshold <= 0.03 + 1e-9);
   assert.ok(n.startSample / SR <= 1.0 && n.endSample / SR >= 2.0);
+});
+
+test("trimSilencePcm keeps continuous quiet speech (rms ~0.020) that recording flagged as speech", () => {
+  const amp = 0.02 * Math.SQRT2; // sine RMS = amp / sqrt(2) = 0.020 >= recording threshold 0.015
+  const quiet = tone(3, amp);
+  const t = U.trimSilencePcm(quiet, SR);
+  assert.equal(t.hasSpeech, true, "must not be dropped as silence");
+  assert.ok(t.threshold <= U.SPEECH_RMS_THRESHOLD + 1e-9);
+  assert.ok(U.TRIM_MAX_THRESHOLD <= U.SPEECH_RMS_THRESHOLD + 1e-9);
+});
+
+test("pwa/app.js has no single/double-quoted strings containing a literal ${", () => {
+  // Tiny lexer: tracks '...', "...", `...${ ... }...` (nested) and comments; flags ${ inside ' or " strings.
+  function findBad(code) {
+    const bad = [];
+    const stack = []; // template-expression brace depths
+    let i = 0, line = 1;
+    while (i < code.length) {
+      const c = code[i];
+      if (c === "\n") { line++; i++; continue; }
+      if (c === "/" && code[i + 1] === "/") { while (i < code.length && code[i] !== "\n") i++; continue; }
+      if (c === "/" && code[i + 1] === "*") { i += 2; while (i < code.length && !(code[i] === "*" && code[i + 1] === "/")) { if (code[i] === "\n") line++; i++; } i += 2; continue; }
+      if (c === "'" || c === '"') {
+        const startLine = line; let j = i + 1, hit = false;
+        while (j < code.length && code[j] !== c && code[j] !== "\n") { if (code[j] === "\\") j++; else if (code[j] === "$" && code[j + 1] === "{") hit = true; j++; }
+        if (hit) bad.push(startLine);
+        i = j + 1; continue;
+      }
+      if (c === "`") {
+        i++;
+        while (i < code.length && code[i] !== "`") {
+          if (code[i] === "\\") { i += 2; continue; }
+          if (code[i] === "\n") line++;
+          if (code[i] === "$" && code[i + 1] === "{") { stack.push(0); i += 2; break; }
+          i++;
+        }
+        if (code[i] === "`") i++;
+        continue;
+      }
+      if (stack.length && c === "{") stack[stack.length - 1]++;
+      if (stack.length && c === "}") {
+        if (stack[stack.length - 1] === 0) {
+          stack.pop(); i++;
+          // resume template text
+          while (i < code.length && code[i] !== "`") {
+            if (code[i] === "\\") { i += 2; continue; }
+            if (code[i] === "\n") line++;
+            if (code[i] === "$" && code[i + 1] === "{") { stack.push(0); i += 2; break; }
+            i++;
+          }
+          if (code[i] === "`") i++;
+          continue;
+        }
+        stack[stack.length - 1]--;
+      }
+      i++;
+    }
+    return bad;
+  }
+  assert.deepEqual(findBad("const a = '${t(\"x\")}'; const b = `ok ${t(\"y\")}`;"), [1], "lexer flags the bug pattern");
+  for (const f of ["app.js", "sw.js", "asr-worker.js"]) {
+    const text = fs.readFileSync(path.join(__dirname, "..", "pwa", f), "utf8");
+    assert.deepEqual(findBad(text), [], `${f}: quoted string with literal \${`);
+  }
 });
 
 test("trimSilencePcm handles tiny buffers safely", () => {
@@ -320,7 +384,7 @@ test("app.js wiring: versions, flag key and defaults", () => {
   assert.match(src, /const APP_BUILD = "v11";/);
   assert.match(src, /const SETTINGS_FLAG = "ot_settings_v11";/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "asr-worker.js"), "utf8"), /const WORKER_BUILD = "v11";/);
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v18"/);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v19"/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /offline-transcribe-pwa-/); // prune filter keeps models-v1
 });
 

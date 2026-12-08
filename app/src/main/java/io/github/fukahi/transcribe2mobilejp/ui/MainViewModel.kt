@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.newSingleThreadContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
@@ -158,6 +160,25 @@ data class MainUiState(
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val appContext = application.applicationContext
     private val store = RecordingsStore(appContext)
+
+    // Serializes every history mutation (read latest list -> transform -> disk write -> publish) so concurrent
+    // import completion / rename / delete / retranscribe can't clobber each other or resurrect a deleted item.
+    private val recordingsMutex = Mutex()
+
+    /**
+     * Applies [transform] to the latest recordings list under [recordingsMutex], persists, then publishes it.
+     * [transform] returns null for "no change" (e.g. the item was deleted meanwhile) -> this returns null.
+     * Otherwise returns whether the list was persisted; with [keepIfUnsaved] the in-memory list is updated even if the write failed.
+     */
+    private suspend fun mutateRecordings(
+        keepIfUnsaved: Boolean = true,
+        transform: (List<RecordingItem>) -> List<RecordingItem>?
+    ): Boolean? = recordingsMutex.withLock {
+        val next = transform(_uiState.value.recordings) ?: return@withLock null
+        val saved = withContext(Dispatchers.IO) { store.saveRecordings(next) }
+        if (saved || keepIfUnsaved) _uiState.update { it.copy(recordings = next) }
+        saved
+    }
     private val modelManager = ModelManager(appContext)
     private val captureController = AudioCaptureController()
     val playerController = AudioPlayerController(viewModelScope)
@@ -530,10 +551,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cleanStyle = settings.cleanStyle,
                 modelQuant = settings.selectedQuant.id
             )
-            val withProvisional = listOf(provisional) + _uiState.value.recordings
             // The in-memory list is the source of truth; the next successful save persists it.
-            val provisionalPersisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
-            _uiState.update { it.copy(recordings = withProvisional) }
+            val provisionalPersisted = mutateRecordings { listOf(provisional) + it } == true
 
             // Final transcription; any failure keeps the WAV and provisional entry.
             val asr = withContext(inferenceDispatcher) {
@@ -561,11 +580,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             } else provisional
 
-            val finalList = _uiState.value.recordings.map { if (it.id == id) finalItem else it }
-            val persisted = withContext(Dispatchers.IO) { store.saveRecordings(finalList) }
+            val persisted = mutateRecordings { list ->
+                if (list.none { it.id == id }) null else list.map { if (it.id == id) finalItem else it }
+            }
+            val deleted = persisted == null // user deleted it while it was being transcribed
 
             val message = when {
-                !persisted && !provisionalPersisted ->
+                deleted -> null
+                persisted == false && !provisionalPersisted ->
                     str.listSaveFailedKept
                 !asr.ok && finalItem.transcript.isBlank() ->
                     str.transcribeFailedSaved
@@ -575,9 +597,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _uiState.update {
                 it.copy(
-                    recordings = finalList,
                     activeRecording = ActiveRecordingState(),
-                    screen = AppScreen.Detail(id),
+                    screen = if (deleted) AppScreen.Home else AppScreen.Detail(id),
                     statusMessage = message ?: it.statusMessage
                 )
             }
@@ -772,11 +793,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             provisionalRef = provisional
             settingsRef = settings
-            val withProvisional = listOf(provisional) + _uiState.value.recordings
-            val persisted = withContext(Dispatchers.IO) { store.saveRecordings(withProvisional) }
             // Kept in memory even if the index write failed.
+            val persisted = mutateRecordings { listOf(provisional) + it } == true
             itemRegistered = true
-            _uiState.update { it.copy(recordings = withProvisional) }
             if (!persisted) {
                 _uiState.update { it.copy(statusMessage = str.listSaveFailed) }
             }
@@ -822,17 +841,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 language = if (asr.ok) asr.language.ifBlank { settings.language } else settings.language,
                 inferenceMs = if (asr.ok) asr.inferenceMs else 0L
             )
-            val current = _uiState.value.recordings
-            if (current.none { it.id == id }) {
+            // Re-read the latest list under the lock: keeps a concurrent rename, never resurrects a deleted item.
+            val saved = mutateRecordings { list ->
+                val cur = list.firstOrNull { it.id == id }
+                if (cur == null) null
+                else list.map {
+                    if (it.id == id) cur.copy(
+                        transcript = updated.transcript,
+                        words = updated.words,
+                        vadSpans = updated.vadSpans,
+                        language = updated.language,
+                        inferenceMs = updated.inferenceMs
+                    ) else it
+                }
+            }
+            if (saved == null) {
                 // deleted by the user while transcribing
                 _uiState.update { it.copy(importing = null) }
                 return
             }
-            val finalList = current.map { if (it.id == id) updated else it }
-            val saved = withContext(Dispatchers.IO) { store.saveRecordings(finalList) }
             _uiState.update {
                 it.copy(
-                    recordings = finalList,
                     importing = null,
                     screen = AppScreen.Detail(id),
                     statusMessage = when {
@@ -859,13 +888,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         language = partial.language.ifBlank { cfg?.language ?: base.language },
                         inferenceMs = partial.inferenceMs
                     )
-                    val list = _uiState.value.recordings
-                    if (list.any { it.id == id }) {
-                        val finalList = list.map { if (it.id == id) kept else it }
-                        withContext(Dispatchers.IO) { store.saveRecordings(finalList) }
-                        _uiState.update { it.copy(recordings = finalList) }
-                        keptPartial = true
-                    }
+                    keptPartial = mutateRecordings { list ->
+                        val cur = list.firstOrNull { it.id == id }
+                        if (cur == null) null
+                        else list.map {
+                            if (it.id == id) cur.copy(
+                                transcript = kept.transcript,
+                                words = kept.words,
+                                vadSpans = kept.vadSpans,
+                                language = kept.language,
+                                inferenceMs = kept.inferenceMs
+                            ) else it
+                        }
+                    } != null
                 }
             }
             _uiState.update {
@@ -894,14 +929,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun renameRecording(id: String, newTitle: String) {
         val trimmed = newTitle.trim()
         if (trimmed.isEmpty()) return
-        val updated = _uiState.value.recordings.map {
-            if (it.id == id) it.copy(title = trimmed) else it
-        }
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { store.saveRecordings(updated) }
-            if (saved) {
-                _uiState.update { it.copy(recordings = updated) }
-            } else {
+            val saved = mutateRecordings(keepIfUnsaved = false) { list ->
+                if (list.none { it.id == id }) null
+                else list.map { if (it.id == id) it.copy(title = trimmed) else it }
+            }
+            if (saved == false) {
                 _uiState.update { it.copy(statusMessage = str.titleSaveFailed) }
             }
         }
@@ -912,21 +945,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (playbackState.value.activeId == id) {
             playerController.stop()
         }
-        val updated = _uiState.value.recordings.filterNot { it.id == id }
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                val fileDeleted = store.deleteRecordingFile(target)
-                val metaSaved = store.saveRecordings(updated)
-                fileDeleted && metaSaved
-            }
-            if (ok) {
-                _uiState.update { state ->
-                    val nextScreen = if (state.screen is AppScreen.Detail && state.screen.recordingId == id) {
-                        AppScreen.Home
-                    } else state.screen
-                    state.copy(recordings = updated, screen = nextScreen)
+            val ok = recordingsMutex.withLock {
+                val updated = _uiState.value.recordings.filterNot { it.id == id }
+                val deleted = withContext(Dispatchers.IO) {
+                    val fileDeleted = store.deleteRecordingFile(target)
+                    val metaSaved = store.saveRecordings(updated)
+                    fileDeleted && metaSaved
                 }
-            } else {
+                if (deleted) {
+                    _uiState.update { state ->
+                        val nextScreen = if (state.screen is AppScreen.Detail && state.screen.recordingId == id) {
+                            AppScreen.Home
+                        } else state.screen
+                        state.copy(recordings = updated, screen = nextScreen)
+                    }
+                }
+                deleted
+            }
+            if (!ok) {
                 _uiState.update { it.copy(statusMessage = str.deleteFailed) }
             }
         }
@@ -954,7 +991,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(retranscribingId = id, retranscribeProgress = null) }
         viewModelScope.launch {
             val acc = ChunkedAsrAccumulator()
-            val updatedItem = try {
+            val asrResult = try {
                 withContext(inferenceDispatcher) {
                     val safeFile = runCatching { store.resolveSafeWavFile(item.id) }.getOrNull()
                         ?: return@withContext null
@@ -965,15 +1002,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                         if (!asr.ok) return@withContext null
-                        item.copy(
-                            transcript = asr.text,
-                            words = asr.words,
-                            vadSpans = if (asr.spans.isNotEmpty()) asr.spans else item.vadSpans,
-                            language = asr.language.ifBlank { settings.language },
-                            cleanStyle = settings.cleanStyle,
-                            modelQuant = settings.selectedQuant.id,
-                            inferenceMs = asr.inferenceMs
-                        )
+                        asr
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -984,20 +1013,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(retranscribingId = null, retranscribeProgress = null) }
                 throw e
             }
-            if (updatedItem != null) {
-                val updatedList = _uiState.value.recordings.map {
-                    if (it.id == id) updatedItem else it
+            // A partial result (failed/missing chunks) must not replace an existing non-blank transcript.
+            val partial = asrResult != null && (acc.chunksFailed > 0 || acc.chunksDone < acc.totalChunks)
+            if (asrResult != null && !(partial && item.transcript.isNotBlank())) {
+                // Merge into the LATEST item under the lock: keeps a concurrent rename, never resurrects a delete.
+                val saved = mutateRecordings(keepIfUnsaved = false) { list ->
+                    val cur = list.firstOrNull { it.id == id }
+                    if (cur == null) null
+                    else list.map {
+                        if (it.id == id) cur.copy(
+                            transcript = asrResult.text,
+                            words = asrResult.words,
+                            vadSpans = if (asrResult.spans.isNotEmpty()) asrResult.spans else cur.vadSpans,
+                            language = asrResult.language.ifBlank { settings.language },
+                            cleanStyle = settings.cleanStyle,
+                            modelQuant = settings.selectedQuant.id,
+                            inferenceMs = asrResult.inferenceMs
+                        ) else it
+                    }
                 }
-                val saved = withContext(Dispatchers.IO) { store.saveRecordings(updatedList) }
                 _uiState.update {
                     it.copy(
-                        recordings = if (saved) updatedList else it.recordings,
                         retranscribingId = null,
                         retranscribeProgress = null,
-                        statusMessage = if (saved) {
-                            if (acc.chunksFailed > 0) str.retranscribePartialFailed(updatedItem.inferenceMs)
-                            else str.retranscribeDone(updatedItem.inferenceMs)
-                        } else str.retranscribeSaveFailed
+                        statusMessage = when (saved) {
+                            null -> it.statusMessage // deleted while retranscribing
+                            true -> if (partial) str.retranscribePartialFailed(asrResult.inferenceMs)
+                                    else str.retranscribeDone(asrResult.inferenceMs)
+                            false -> str.retranscribeSaveFailed
+                        }
                     )
                 }
             } else {

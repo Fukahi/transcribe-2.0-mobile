@@ -189,8 +189,11 @@ object AudioFileDecoder {
             var dataLen = -1L
             val hdr = ByteArray(8)
             var guard = 0
+            var consumed = 12L // cumulative input bytes read so far (RIFF header + chunk headers + payloads)
             while (guard++ < 64) {
+                ensureActive()
                 if (readFully(input, hdr, 8) < 8) return false
+                consumed += 8L
                 val tag = String(hdr, 0, 4, Charsets.US_ASCII)
                 val size = leInt(hdr, 4).toLong() and 0xFFFFFFFFL
                 if (tag == "fmt ") {
@@ -214,13 +217,16 @@ object AudioFileDecoder {
                     }
                     if (channels !in 1..32 || rate !in 4000..384000) return false
                     if (blockAlign != channels * enc.bytes) return false
-                    if ((size and 1L) == 1L) skipFully(input, 1L)
+                    if ((size and 1L) == 1L) skipFully(input, 1L, ensureActive)
+                    consumed += size + (size and 1L)
                 } else if (tag == "data") {
                     if (enc == null) return false
                     dataLen = size
                     break
                 } else {
-                    skipFully(input, size + (size and 1L))
+                    consumed += size + (size and 1L)
+                    if (consumed > MAX_INPUT_BYTES) throw tooBig()
+                    skipFully(input, size + (size and 1L), ensureActive)
                 }
             }
             val e = enc ?: return false
@@ -228,6 +234,7 @@ object AudioFileDecoder {
 
             // 0 / 0xFFFFFFFF sizes are used by streaming writers: read until EOF.
             val limit = if (dataLen == 0L || dataLen == 0xFFFFFFFFL) Long.MAX_VALUE else dataLen
+            if (limit != Long.MAX_VALUE && consumed + limit > MAX_INPUT_BYTES) throw tooBig()
             if (limit != Long.MAX_VALUE) {
                 val seconds = limit / blockAlign / rate.toDouble()
                 if (seconds > MAX_DURATION_SEC) throw tooLong()
@@ -241,6 +248,8 @@ object AudioFileDecoder {
                 ensureActive()
                 val want = minOf(chunk.size.toLong(), remaining).toInt()
                 val got = readFully(input, chunk, want)
+                consumed += got
+                if (consumed > MAX_INPUT_BYTES) throw tooBig() // also bounds streaming WAVs with unknown data size
                 val usable = got - got % blockAlign
                 if (usable > 0) sink.pushPcm(bb, 0, usable)
                 remaining -= got
@@ -472,9 +481,7 @@ object AudioFileDecoder {
                         val n = src.read(buf)
                         if (n < 0) break
                         total += n
-                        if (total > MAX_INPUT_BYTES) {
-                            throw AudioDecodeException("ファイルが大きすぎます（上限 2 GB）")
-                        }
+                        if (total > MAX_INPUT_BYTES) throw tooBig()
                         dst.write(buf, 0, n)
                     }
                 }
@@ -488,6 +495,8 @@ object AudioFileDecoder {
 
     private fun tooLong() =
         AudioDecodeException("音声が長すぎます（上限 ${MAX_DURATION_SEC / 60} 分）")
+
+    private fun tooBig() = AudioDecodeException("ファイルが大きすぎます（上限 2 GB）")
 
     private fun intOrZero(f: MediaFormat, key: String): Int =
         if (f.containsKey(key)) f.getInteger(key) else 0
@@ -511,10 +520,11 @@ object AudioFileDecoder {
         return off
     }
 
-    private fun skipFully(input: InputStream, count: Long) {
+    private fun skipFully(input: InputStream, count: Long, ensureActive: () -> Unit = {}) {
         var left = count
         val scratch = ByteArray(8192)
         while (left > 0L) {
+            ensureActive()
             val s = input.skip(left)
             if (s > 0L) {
                 left -= s
