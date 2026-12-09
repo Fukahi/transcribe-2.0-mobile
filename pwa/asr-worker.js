@@ -151,7 +151,7 @@ function main() {
     try {
       mod.FS_unlink("/models/" + fileName);
     } catch {}
-    mod.FS_createDataFile("/models", fileName, bytes, true, true);
+    mod.FS_createDataFile("/models", fileName, bytes, true, true, true);
     bytesBuffer = null;
 
     post("status", { key: "worker.initModel", vars: { threads }, message: `モデルを初期化中 (${threads}スレッド)...`, progress: 82 });
@@ -292,10 +292,17 @@ function main() {
         post("closed");
       }
     } catch (err) {
+      const failedStage = stage;
+      const stack = err && err.stack ? String(err.stack).split("\n").slice(0, 3).join(" | ") : "";
+      const detail = `[${failedStage}] ${errText(err)}${stack ? " :: " + stack : ""}`;
+      pushLog(detail);
       stage = "error";
       post("error", {
         reqId: msg.reqId || null,
-        message: errText(err)
+        message: detail,
+        failedStage,
+        heapMiB: heapMiB(),
+        recentLogs: recentLogs.slice(-8)
       });
     }
   };
