@@ -2,7 +2,7 @@
   <img src="assets/app-icon.webp" width="112" height="112" alt="App icon">
 </p>
 
-<h1 align="center">Transcribe 2.0 Mobile JP</h1>
+<h1 align="center">Transcribe 2.0 Mobile</h1>
 
 <p align="center">
   <b>オフライン文字起こし</b><br>
@@ -11,8 +11,8 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
-  <a href="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/build-apk.yml"><img alt="Build Android APK" src="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/build-apk.yml/badge.svg"></a>
+  <a href="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/build-apk.yml"><img alt="Build Android APK" src="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/build-apk.yml/badge.svg"></a>
 </p>
 
 <p align="center">
@@ -26,8 +26,8 @@ This app runs Cohere's open-weight speech recognition model
 entirely inside your phone or browser. Recording and transcription both happen on the device:
 no audio is sent to the cloud and no account is needed. The UI supports Japanese and English, and the app is tuned for Japanese speech.
 
-- **Browser version (PWA, nothing to install)**: https://fukahi.github.io/transcribe-2.0-mobile-jp/
-- **Android (APK)**: download a signed APK from [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases), or [build it yourself](#building)
+- **Browser version (PWA, nothing to install)**: https://fukahi.github.io/transcribe-2.0-mobile/
+- **Android (APK)**: download a signed APK from [Releases](https://github.com/Fukahi/transcribe-2.0-mobile/releases), or [build it yourself](#building)
 
 > [!NOTE]
 > This is an independent, **unofficial** project. It is not affiliated with Cohere, transcribe.cpp or CrispASR.
@@ -159,8 +159,8 @@ It uses only the standard library and automatically downloads the FLEURS clips a
 Prerequisites: JDK 17+, Android SDK (Platform 35), Android NDK `27.2.12479018`, CMake `3.22.1`.
 
 ```bash
-git clone https://github.com/Fukahi/transcribe-2.0-mobile-jp.git
-cd transcribe-2.0-mobile-jp
+git clone https://github.com/Fukahi/transcribe-2.0-mobile.git
+cd transcribe-2.0-mobile
 mkdir -p third_party
 git clone --depth 1 --branch v0.6.0 --recurse-submodules --shallow-submodules \
   https://github.com/handy-computer/transcribe.cpp.git third_party/transcribe.cpp

@@ -2,7 +2,7 @@
 
 [English version below](#english)
 
-対象: 「オフライン文字起こし」（Transcribe 2.0 Mobile JP）の Android アプリと、GitHub Pages で公開しているブラウザ版（PWA, https://fukahi.github.io/transcribe-2.0-mobile-jp/ ）
+対象: 「オフライン文字起こし」（Transcribe 2.0 Mobile）の Android アプリと、GitHub Pages で公開しているブラウザ版（PWA, https://fukahi.github.io/transcribe-2.0-mobile/ ）
 
 最終更新日: 2026 年 12 月 8 日
 
@@ -76,14 +76,14 @@ Android 13 以降では、コピーした内容がクリップボードのプレ
 
 ## 8. お問い合わせ
 
-このリポジトリの [Issues](https://github.com/Fukahi/transcribe-2.0-mobile-jp/issues) からお問い合わせください。Issue は公開されるため、個人情報や録音の内容は書かないでください。
-セキュリティ上の問題は [SECURITY.md](https://github.com/Fukahi/transcribe-2.0-mobile-jp/blob/main/SECURITY.md) の手順で、非公開で報告してください。
+このリポジトリの [Issues](https://github.com/Fukahi/transcribe-2.0-mobile/issues) からお問い合わせください。Issue は公開されるため、個人情報や録音の内容は書かないでください。
+セキュリティ上の問題は [SECURITY.md](https://github.com/Fukahi/transcribe-2.0-mobile/blob/main/SECURITY.md) の手順で、非公開で報告してください。
 
 ---
 
 ## English
 
-Applies to: the "オフライン文字起こし" (Transcribe 2.0 Mobile JP) Android app and the browser version (PWA) published on GitHub Pages at https://fukahi.github.io/transcribe-2.0-mobile-jp/
+Applies to: the "オフライン文字起こし" (Transcribe 2.0 Mobile) Android app and the browser version (PWA) published on GitHub Pages at https://fukahi.github.io/transcribe-2.0-mobile/
 
 Last updated: December 8, 2026
 
@@ -155,5 +155,5 @@ Changes are made by updating this file; the full history is available in this re
 
 ### 8. Contact
 
-Please use this repository's [Issues](https://github.com/Fukahi/transcribe-2.0-mobile-jp/issues). Issues are public, so do not include personal information or recording content.
-Report security issues privately as described in [SECURITY.md](https://github.com/Fukahi/transcribe-2.0-mobile-jp/blob/main/SECURITY.md).
+Please use this repository's [Issues](https://github.com/Fukahi/transcribe-2.0-mobile/issues). Issues are public, so do not include personal information or recording content.
+Report security issues privately as described in [SECURITY.md](https://github.com/Fukahi/transcribe-2.0-mobile/blob/main/SECURITY.md).

@@ -5,14 +5,14 @@
 <h1 align="center">オフライン文字起こし</h1>
 
 <p align="center">
-  <b>Transcribe 2.0 Mobile JP</b><br>
+  <b>Transcribe 2.0 Mobile</b><br>
   端末内で完結する、日本語向けの音声レコーダー兼文字起こしアプリ（Android / ブラウザ PWA）
 </p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
-  <a href="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/build-apk.yml"><img alt="Build Android APK" src="https://github.com/Fukahi/transcribe-2.0-mobile-jp/actions/workflows/build-apk.yml/badge.svg"></a>
+  <a href="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/build-apk.yml"><img alt="Build Android APK" src="https://github.com/Fukahi/transcribe-2.0-mobile/actions/workflows/build-apk.yml/badge.svg"></a>
 </p>
 
 <p align="center">
@@ -24,8 +24,8 @@
 Cohere のオープンウェイト音声認識モデル **[Cohere Transcribe 2.0 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)**（450M パラメータ）を、スマートフォンやブラウザの中だけで動かす文字起こしアプリです。
 録音も文字起こしも端末内で行い、音声をクラウドに送りません。ログインも不要です。
 
-- **ブラウザ版（PWA、インストール不要）**: https://fukahi.github.io/transcribe-2.0-mobile-jp/
-- **Android 版（APK）**: [Releases](https://github.com/Fukahi/transcribe-2.0-mobile-jp/releases) から署名済み APK をダウンロードできます（[自分でビルド](#ビルド方法)することもできます）
+- **ブラウザ版（PWA、インストール不要）**: https://fukahi.github.io/transcribe-2.0-mobile/
+- **Android 版（APK）**: [Releases](https://github.com/Fukahi/transcribe-2.0-mobile/releases) から署名済み APK をダウンロードできます（[自分でビルド](#ビルド方法)することもできます）
 
 > [!NOTE]
 > これは個人による**非公式**プロジェクトです。Cohere、transcribe.cpp、CrispASR の各プロジェクトとは関係ありません。
@@ -157,8 +157,8 @@ python3 benchmarks/run_ja_benchmark.py \
 必要なもの: JDK 17 以上、Android SDK（Platform 35）、Android NDK `27.2.12479018`、CMake `3.22.1`
 
 ```bash
-git clone https://github.com/Fukahi/transcribe-2.0-mobile-jp.git
-cd transcribe-2.0-mobile-jp
+git clone https://github.com/Fukahi/transcribe-2.0-mobile.git
+cd transcribe-2.0-mobile
 mkdir -p third_party
 git clone --depth 1 --branch v0.6.0 --recurse-submodules --shallow-submodules \
   https://github.com/handy-computer/transcribe.cpp.git third_party/transcribe.cpp

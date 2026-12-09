@@ -1,5 +1,5 @@
 {
-  "name": "transcribe-2.0-mobile-jp",
+  "name": "transcribe-2.0-mobile",
   "private": true,
   "description": "Dev scripts for the PWA (no runtime dependencies). The Android app is built with Gradle.",
   "license": "Apache-2.0",

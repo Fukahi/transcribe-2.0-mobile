@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: セキュリティ上の問題 / Security vulnerability
-    url: https://github.com/Fukahi/transcribe-2.0-mobile-jp/security/advisories/new
+    url: https://github.com/Fukahi/transcribe-2.0-mobile/security/advisories/new
     about: 脆弱性は公開 Issue ではなくこちらから非公開で報告してください / Please report vulnerabilities privately.

@@ -105,14 +105,14 @@ jobs:
       - name: Prepare preview APK artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a-debug.apk
-          sha256sum dist/Transcribe-2.0-Mobile-JP-arm64-v8a-debug.apk > dist/SHA256SUMS.txt
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Transcribe-2.0-Mobile-arm64-v8a-debug.apk
+          sha256sum dist/Transcribe-2.0-Mobile-arm64-v8a-debug.apk > dist/SHA256SUMS.txt
           ls -lh dist/
 
       - name: Upload Debug Preview APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Transcribe-2.0-Mobile-JP-arm64-v8a-debug
+          name: Transcribe-2.0-Mobile-arm64-v8a-debug
           path: dist/
 
   release:
@@ -184,14 +184,14 @@ jobs:
           ./gradlew assembleRelease --stacktrace
           "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
-          sha256sum dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk > dist/SHA256SUMS.txt
+          cp app/build/outputs/apk/release/app-release.apk dist/Transcribe-2.0-Mobile-arm64-v8a.apk
+          sha256sum dist/Transcribe-2.0-Mobile-arm64-v8a.apk > dist/SHA256SUMS.txt
 
       - name: Publish Signed GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           files: |
-            dist/Transcribe-2.0-Mobile-JP-arm64-v8a.apk
+            dist/Transcribe-2.0-Mobile-arm64-v8a.apk
             dist/SHA256SUMS.txt
             LICENSE
             NOTICE
