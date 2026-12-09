@@ -78,13 +78,29 @@ jobs:
       - name: Build Debug Preview APK (arm64-v8a)
         run: ./gradlew assembleDebug --stacktrace
 
-      - name: Verify native ELF hardening (RELRO / BIND_NOW / NX)
+      - name: Verify native ELF hardening, 16 KiB alignment & GGML_LLAMAFILE=OFF
         run: |
-          READELF="${ANDROID_HOME}/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          LLVM_BIN="${ANDROID_HOME}/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          READELF="${LLVM_BIN}/llvm-readelf"
+          NM="${LLVM_BIN}/llvm-nm"
           SO_PATH="$(find app/build/intermediates/merged_native_libs/debug -name 'libtranscribe_jni.so' | head -n 1)"
           echo "Inspecting: ${SO_PATH}"
           "${READELF}" -l "${SO_PATH}" | grep -E "GNU_RELRO|GNU_STACK"
           "${READELF}" -d "${SO_PATH}" | grep -E "BIND_NOW|FLAGS"
+          # Confirm every PT_LOAD segment is 16 KiB (0x4000) aligned for Android 15+ devices
+          "${READELF}" -l "${SO_PATH}" | awk '$1 == "LOAD" { print; found=1; if ($NF != "0x4000") { print "::error::PT_LOAD not 16 KiB aligned: " $0; exit 1 } } END { if (!found) { print "::error::No PT_LOAD segments found"; exit 1 } }'
+          # Confirm GGML_LLAMAFILE=OFF took effect (no llamafile_sgemm / tinyBLAS compiled in)
+          SYM_COUNT="$("${NM}" "${SO_PATH}" 2>/dev/null | wc -l)"
+          echo "Symbol count in ${SO_PATH}: ${SYM_COUNT}"
+          if [ "${SYM_COUNT}" -eq 0 ]; then
+            echo "::error::Expected unstripped symbols in ${SO_PATH} to verify GGML_LLAMAFILE=OFF"
+            exit 1
+          fi
+          if "${NM}" -C "${SO_PATH}" 2>/dev/null | grep -qE "tinyBLAS|llamafile_sgemm"; then
+            echo "::error::Unexpected llamafile_sgemm/tinyBLAS symbols found in ${SO_PATH}!"
+            exit 1
+          fi
+          echo "Verified: 16 KiB PT_LOAD alignment OK, llamafile_sgemm/tinyBLAS absent."
 
       - name: Prepare preview APK artifact
         run: |

@@ -28,7 +28,13 @@ set(TRANSCRIBE_VULKAN          OFF CACHE BOOL "" FORCE)
 set(TRANSCRIBE_INSTALL         OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE                OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP                OFF CACHE BOOL "" FORCE)
-set(GGML_LLAMAFILE             ON CACHE BOOL "" FORCE)
+# Keep GGML_LLAMAFILE disabled via a normal variable + CMP0077/CMP0126 NEW so
+# transcribe.cpp's `set(GGML_LLAMAFILE ON CACHE BOOL "" FORCE)` cannot override it.
+# On armv8.2-a+dotprod+fp16 (without i8mm), ggml's native ARM NEON dotprod kernels
+# measured ~15-16% faster than llamafile tinyBLAS on Pixel 8a (Tensor G3).
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
+set(CMAKE_POLICY_DEFAULT_CMP0126 NEW)
+set(GGML_LLAMAFILE OFF)
 
 set(TRANSCRIBE_CPP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/transcribe.cpp")
 if(NOT EXISTS "${TRANSCRIBE_CPP_DIR}/CMakeLists.txt")
