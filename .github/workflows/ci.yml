@@ -59,3 +59,7 @@ jobs:
             test -s "$f" || { echo "missing or empty: $f" >&2; exit 1; }
             echo "ok: $f"
           done
+          # Guard against Emscripten 6.0.2 WebKit resizable-ArrayBuffer TextDecoder regression (#27241)
+          grep -q 'heapOrArray.buffer.resizable?heapOrArray.slice(idx,endPtr)' pwa/wasm-st/libwhisper.js
+          grep -q 'HEAPU16.buffer.resizable?HEAPU16.slice(idx>>>0,endIdx>>>0)' pwa/wasm-st/libwhisper.js
+          echo "ok: single-thread WebKit resizable-buffer TextDecoder patch verified"

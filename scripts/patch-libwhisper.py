@@ -25,6 +25,16 @@ PTHREAD_PATCHES = [
      'var pthreadMainJs=locateFile("libwhisper.js");'),
 ]
 
+# Backport emscripten-core/emscripten#27242 for Emscripten 6.0.2 single-thread builds:
+# WebKit (iOS/iPadOS Safari & CriOS) rejects TextDecoder.decode() on views over a
+# resizable ArrayBuffer (from wasmMemory.toResizableBuffer()) with TypeError.
+SINGLE_THREAD_PATCHES = [
+    ("UTF8Decoder.decode(heapOrArray.subarray(idx,endPtr))",
+     "UTF8Decoder.decode(heapOrArray.buffer.resizable?heapOrArray.slice(idx,endPtr):heapOrArray.subarray(idx,endPtr))"),
+    ("UTF16Decoder.decode(HEAPU16.subarray(idx>>>0,endIdx>>>0))",
+     "UTF16Decoder.decode(HEAPU16.buffer.resizable?HEAPU16.slice(idx>>>0,endIdx>>>0):HEAPU16.subarray(idx>>>0,endIdx>>>0))"),
+]
+
 args = sys.argv[1:]
 single_thread = False
 if args and args[0] == "--single-thread":
@@ -35,7 +45,7 @@ if len(args) != 1:
     sys.exit("usage: patch-libwhisper.py [--single-thread] <path/to/libwhisper.js>")
 
 path = args[0]
-patches = COMMON_PATCHES if single_thread else COMMON_PATCHES + PTHREAD_PATCHES
+patches = (COMMON_PATCHES + SINGLE_THREAD_PATCHES) if single_thread else (COMMON_PATCHES + PTHREAD_PATCHES)
 src = open(path, encoding="utf-8").read()
 for needle, _ in patches:
     n = src.count(needle)
