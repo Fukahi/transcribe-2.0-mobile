@@ -2400,8 +2400,12 @@ function syncSettingsUi() {
   document.querySelectorAll("#langChips .filter-chip").forEach((b) => {
     b.classList.toggle("active", b.dataset.lang === appState.settings.language);
   });
+  const canMultiThread = Boolean(window.crossOriginIsolated);
+  const shownThreads = canMultiThread ? appState.settings.threads : 1;
   document.querySelectorAll("#threadChips .filter-chip").forEach((b) => {
-    b.classList.toggle("active", Number(b.dataset.threads) === appState.settings.threads);
+    const n = Number(b.dataset.threads);
+    b.disabled = !canMultiThread && n > 1;
+    b.classList.toggle("active", n === shownThreads);
   });
   $("liveToggle").checked = appState.settings.liveStreaming;
   renderEnginePill();
@@ -2535,13 +2539,17 @@ $("detailRenameBtn").addEventListener("click", async () => {
   const item = appState.recordings.find((r) => r.id === appState.detailId);
   if (!item) return;
   const next = prompt(t("detail.renamePrompt"), item.title);
-  if (next && next.trim()) {
-    item.title = next.trim();
-    await dbPut(item);
-    appState.recordings = await dbGetAll();
-    $("detailTitle").textContent = item.title;
-    renderRecordingsList();
+  const trimmed = next && next.trim();
+  if (!trimmed || trimmed === item.title) return;
+  const saved = await dbUpdateIfExists(item.id, (cur) => ({ ...cur, title: trimmed }));
+  appState.recordings = await dbGetAll();
+  if (saved) {
+    $("detailTitle").textContent = saved.title;
+  } else if (appState.detailId === item.id) {
+    appState.detailId = null;
+    setScreen("home");
   }
+  renderRecordingsList();
 });
 
 $("detailRetranscribeBtn").addEventListener("click", async () => {
@@ -2676,7 +2684,10 @@ document.querySelectorAll("#uiLangChips .filter-chip").forEach((btn) => {
 
 document.querySelectorAll("#threadChips .filter-chip").forEach((btn) => {
   btn.addEventListener("click", () => {
-    appState.settings.threads = Number(btn.dataset.threads);
+    if (btn.disabled || !window.crossOriginIsolated) return;
+    const next = Number(btn.dataset.threads);
+    if (next === appState.settings.threads) return;
+    appState.settings.threads = next;
     saveSettings();
     syncSettingsUi();
     if (appState.modelReady) {
