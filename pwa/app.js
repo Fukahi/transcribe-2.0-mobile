@@ -1064,7 +1064,12 @@ function ensureWorker() {
       return;
     }
     if (msg.type === "error") {
-      updateDiag({ stage: "error", error: msg.message });
+      updateDiag({
+        stage: msg.failedStage ? `error@${msg.failedStage}` : "error",
+        error: msg.message,
+        heapMiB: typeof msg.heapMiB === "number" ? msg.heapMiB : undefined,
+        recentLogs: Array.isArray(msg.recentLogs) ? msg.recentLogs : undefined
+      });
       if (msg.reqId && appState.pendingRequests.has(msg.reqId)) {
         const p = appState.pendingRequests.get(msg.reqId);
         appState.pendingRequests.delete(msg.reqId);

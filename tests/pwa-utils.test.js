@@ -386,7 +386,7 @@ test("app.js wiring: versions, flag key and defaults", () => {
   const workerSrc = fs.readFileSync(path.join(__dirname, "..", "pwa", "asr-worker.js"), "utf8");
   assert.match(workerSrc, /const WORKER_BUILD = "v12";/);
   assert.match(workerSrc, /USE_PTHREAD\s*\?\s*"\.\/wasm\/"\s*:\s*"\.\/wasm-st\/"/);
-  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v20"/);
+  assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /CACHE_NAME = "offline-transcribe-pwa-v21"/);
   assert.match(fs.readFileSync(path.join(__dirname, "..", "pwa", "sw.js"), "utf8"), /offline-transcribe-pwa-/); // prune filter keeps models-v1
 });
 
