@@ -7,6 +7,7 @@ app/build/
 app/.cxx/
 third_party/
 pwa/wasm/
+pwa/wasm-st/
 *.apk
 *.aab
 *.jks

@@ -304,7 +304,7 @@ const I18N = {
     "home.emptyNoMatchSub": "別のキーワードで検索してください",
     "home.startRecording": "録音を開始",
     "home.play": "再生",
-    "home.warnIsolation": "ブラウザの高速処理モードを有効にできませんでした。ページを再読み込みするか、最新の Chrome / Edge / Firefox で開いてください。",
+    "home.warnIsolation": "互換モード（1 スレッド）で動作します。マルチスレッド高速化を使うには PC / Android の Chrome・Edge・Firefox で開いてください。",
     "import.fileDefault": "音声ファイル",
     "import.decoding": "音声をデコード中...",
     "import.transcribing": "文字起こし中...",
@@ -436,7 +436,7 @@ const I18N = {
     "home.emptyNoMatchSub": "Try a different keyword",
     "home.startRecording": "Start recording",
     "home.play": "Play",
-    "home.warnIsolation": "Couldn't enable the browser's fast processing mode. Reload the page, or open it in the latest Chrome / Edge / Firefox.",
+    "home.warnIsolation": "Running in compatibility mode (1 thread). For faster multi-threaded inference, open in Chrome, Edge, or Firefox on desktop or Android.",
     "import.fileDefault": "Audio file",
     "import.decoding": "Decoding audio...",
     "import.transcribing": "Transcribing...",
@@ -686,24 +686,27 @@ function showToast(msg) {
 // Service Worker & Cross-Origin Isolation Bootstrap (for GitHub Pages WASM)
 // =========================================================================
 async function bootstrapServiceWorker() {
-  if (!("serviceWorker" in navigator)) return;
+  if (!("serviceWorker" in navigator)) {
+    if (!window.crossOriginIsolated) {
+      $("isolationWarn").classList.remove("hidden");
+    }
+    return;
+  }
   try {
     const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
     if (!window.crossOriginIsolated) {
       $("modelCardTitle").textContent = t("model.prepEnv");
       $("downloadModelBtn").disabled = true;
-      await navigator.serviceWorker.ready;
-      if (!navigator.serviceWorker.controller) {
-        // Wait briefly for clients.claim() or reload once so COOP/COEP headers apply
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((r) => setTimeout(r, 2500))
+      ]);
+      if (navigator.serviceWorker.controller || reg.active) {
         if (sessionStorage.getItem("coiReloaded") !== "1") {
           sessionStorage.setItem("coiReloaded", "1");
           location.reload();
           return;
         }
-      } else if (sessionStorage.getItem("coiReloaded") !== "1") {
-        sessionStorage.setItem("coiReloaded", "1");
-        location.reload();
-        return;
       }
       $("isolationWarn").classList.remove("hidden");
     } else {
@@ -713,6 +716,9 @@ async function bootstrapServiceWorker() {
     return reg;
   } catch (e) {
     console.warn("SW registration failed:", e);
+    if (!window.crossOriginIsolated) {
+      $("isolationWarn").classList.remove("hidden");
+    }
   }
 }
 
@@ -1249,9 +1255,8 @@ function chunkStageLabel(done, total) {
 async function downloadAndLoadModel(modelKey = appState.settings.modelKey) {
   if (appState.downloading || appState.modelBusy) return;
   if (!window.crossOriginIsolated) {
+    // Non-COI environments (e.g. iOS/iPadOS browsers) fall back to the single-thread WASM build.
     $("isolationWarn").classList.remove("hidden");
-    showToast(t("toast.isolation"));
-    return;
   }
 
   const meta = MODELS[modelKey];
@@ -2703,8 +2708,8 @@ $("liveToggle").addEventListener("change", (e) => {
 
   await bootstrapServiceWorker();
 
-  // Auto-load model seamlessly under the boot splash if already cached offline and isolated
-  if (window.crossOriginIsolated && appState.cachedModels.has(appState.settings.modelKey)) {
+  // Auto-load model seamlessly under the boot splash if already cached offline
+  if (appState.cachedModels.has(appState.settings.modelKey)) {
     appState.booting = false;
     downloadAndLoadModel(appState.settings.modelKey);
   } else {

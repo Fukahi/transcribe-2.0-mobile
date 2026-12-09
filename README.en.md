@@ -57,7 +57,7 @@ no audio is sent to the cloud and no account is needed. The UI supports Japanese
 | | Requirement |
 |---|---|
 | Android | Android 9 (API 28) or later on an **arm64-v8a** device whose CPU supports `armv8.2-a+dotprod+fp16` (the native code is built with `-march=armv8.2-a+dotprod+fp16`, so older ARMv8.0 / v8.1 CPUs are not supported); about 0.5–1 GB of free storage for models |
-| Browser (PWA) | A browser with Service Worker, WebAssembly threads (SharedArrayBuffer / cross-origin isolation) and OPFS support; about 300–500 MB of free storage for models |
+| Browser (PWA) | A modern browser with WebAssembly support (Chrome, Edge, or Firefox on desktop/Android recommended; environments without `SharedArrayBuffer` / cross-origin isolation automatically fall back to 1-thread compatibility mode); about 300–500 MB of free storage for models |
 
 ## Known limitations
 

@@ -54,7 +54,8 @@ jobs:
           scripts/prepare-pwa.sh
           for f in pwa/icon-192.png pwa/icon-512.png pwa/apple-touch-icon.png \
                    pwa/LICENSE pwa/NOTICE pwa/THIRD_PARTY_NOTICES.md pwa/PRIVACY.md \
-                   pwa/wasm/libwhisper.js pwa/wasm/libwhisper.wasm; do
+                   pwa/wasm/libwhisper.js pwa/wasm/libwhisper.wasm \
+                   pwa/wasm-st/libwhisper.js pwa/wasm-st/libwhisper.wasm; do
             test -s "$f" || { echo "missing or empty: $f" >&2; exit 1; }
             echo "ok: $f"
           done

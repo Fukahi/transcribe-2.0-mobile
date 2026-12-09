@@ -13,22 +13,35 @@ build can never ship silently half-patched.
 """
 import sys
 
-PATCHES = [
+COMMON_PATCHES = [
     ("var ENV={};",
      'var ENV=Object.assign({"CRISPASR_MEL_SERIAL":"1"},Module["ENV"]||{});'),
     ("HEAPU8=new Uint8Array(b);",
      'HEAPU8=new Uint8Array(b);Module["HEAPU8"]=HEAPU8;'),
+]
+
+PTHREAD_PATCHES = [
     ("var pthreadMainJs=_scriptName;",
      'var pthreadMainJs=locateFile("libwhisper.js");'),
 ]
 
-path = sys.argv[1]
+args = sys.argv[1:]
+single_thread = False
+if args and args[0] == "--single-thread":
+    single_thread = True
+    args = args[1:]
+
+if len(args) != 1:
+    sys.exit("usage: patch-libwhisper.py [--single-thread] <path/to/libwhisper.js>")
+
+path = args[0]
+patches = COMMON_PATCHES if single_thread else COMMON_PATCHES + PTHREAD_PATCHES
 src = open(path, encoding="utf-8").read()
-for needle, _ in PATCHES:
+for needle, _ in patches:
     n = src.count(needle)
     if n != 1:
         sys.exit(f"patch aborted: expected exactly 1 occurrence of {needle!r}, found {n}")
-for needle, repl in PATCHES:
+for needle, repl in patches:
     src = src.replace(needle, repl, 1)
 open(path, "w", encoding="utf-8").write(src)
-print(f"patched {path}")
+print(f"patched {path} ({'single-thread' if single_thread else 'pthread'})")
