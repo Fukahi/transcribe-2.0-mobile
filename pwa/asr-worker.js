@@ -5,17 +5,18 @@
 
 "use strict";
 
-const WASM_BASE = new URL("./wasm/", self.location.href).href;
+const USE_PTHREAD = typeof SharedArrayBuffer === "function" && self.crossOriginIsolated === true;
+const WASM_BASE = new URL(USE_PTHREAD ? "./wasm/" : "./wasm-st/", self.location.href).href;
 
 if (self.name === "em-pthread") {
   // If a browser spawns this script as an Emscripten pthread, delegate to the loader.
-  importScripts(WASM_BASE + "libwhisper.js");
+  importScripts(new URL("./wasm/libwhisper.js", self.location.href).href);
 } else {
   main();
 }
 
 function main() {
-  const WORKER_BUILD = "v11";
+  const WORKER_BUILD = "v12";
   const MAX_THREADS = 4; // == PTHREAD_POOL_SIZE of the hosted WASM build
   let wasmModule = null;
   let initError = null;

@@ -55,7 +55,7 @@ Cohere のオープンウェイト音声認識モデル **[Cohere Transcribe 2.0
 | | 要件 |
 |---|---|
 | Android | Android 9（API 28）以上、**arm64-v8a** の端末（CPU は `armv8.2-a+dotprod+fp16` 命令をサポートしている必要があります。ネイティブ部分を `-march=armv8.2-a+dotprod+fp16` でビルドしているため、それより古い ARMv8.0 / v8.1 系の CPU では動作しません）。モデル用に 0.5〜1 GB 程度の空き容量 |
-| ブラウザ（PWA） | Service Worker、WebAssembly スレッド（SharedArrayBuffer / クロスオリジン分離）、OPFS に対応したブラウザ。モデル用に 300〜500 MB 程度の空き容量 |
+| ブラウザ（PWA） | WebAssembly に対応した最新ブラウザ（PC / Android の Chrome・Edge・Firefox を推奨。`SharedArrayBuffer` / クロスオリジン分離が使えない環境では 1 スレッド互換モードに自動フォールバックします）。モデル用に 300〜500 MB 程度の空き容量 |
 
 ## 既知の制約
 
